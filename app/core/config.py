@@ -1,0 +1,87 @@
+"""
+Central configuration for the Cleaning Products AI Chatbot.
+All secrets and settings are loaded from the .env file.
+Never hardcode API keys or sensitive values here.
+"""
+
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+
+# Load .env from project root
+load_dotenv()
+
+# ──────────────────────────────────────────────
+# Paths
+# ──────────────────────────────────────────────
+BASE_DIR = Path(__file__).resolve().parent.parent.parent
+DATA_DIR = BASE_DIR / "data"
+VECTOR_DB_DIR = BASE_DIR / "vector_db"
+EXCEL_FILE = DATA_DIR / "cleaning_product.xlsx"
+
+# ──────────────────────────────────────────────
+# OpenAI / LLM Settings
+# ──────────────────────────────────────────────
+OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
+LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "openai")   
+LLM_MODEL: str = os.getenv("LLM_MODEL", "gpt-4o-mini")        
+LLM_TEMPERATURE: float = float(os.getenv("LLM_TEMPERATURE", "0.3"))
+LLM_MAX_TOKENS: int = int(os.getenv("LLM_MAX_TOKENS", "800"))
+
+# ──────────────────────────────────────────────
+# Embedding / Vector Search Settings
+# ──────────────────────────────────────────────
+EMBEDDING_MODEL: str = os.getenv(
+    "EMBEDDING_MODEL",
+    "all-MiniLM-L6-v2" 
+)
+VECTOR_COLLECTION_NAME: str = "cleaning_products"
+VECTOR_TOP_K: int = int(os.getenv("VECTOR_TOP_K", "5"))  
+
+# ──────────────────────────────────────────────
+# API Settings
+# ──────────────────────────────────────────────
+APP_TITLE: str = "Cleaning Products AI Chatbot"
+APP_VERSION: str = "1.0.0"
+APP_DESCRIPTION: str = (
+    "AI-powered chatbot for JKD Enterprises cleaning and housekeeping products. "
+    "Supports natural language queries backed by real product data."
+)
+HOST: str = os.getenv("HOST", "0.0.0.0")
+PORT: int = int(os.getenv("PORT", "8000"))
+
+# ──────────────────────────────────────────────
+# Chatbot Behaviour
+# ──────────────────────────────────────────────
+MAX_PRODUCTS_IN_RESPONSE: int = int(os.getenv("MAX_PRODUCTS_IN_RESPONSE", "5"))
+
+SYSTEM_PROMPT: str = """You are a helpful assistant for JKD Enterprises, a cleaning and housekeeping products company.
+
+Answer customer questions using ONLY the product information provided to you in the context below.
+
+Rules you MUST follow:
+1. Use the provided product data as the sole source of truth.
+2. Do NOT invent product names, prices, or specifications.
+3. Do NOT claim stock availability unless the data explicitly shows it.
+4. If no matching product is found, say so clearly and politely.
+5. If the question is unclear, ask one short clarifying question.
+6. Keep answers concise, friendly, and suitable for WhatsApp messages.
+7. Always mention the product name, price, and availability when recommending products.
+8. Format prices in Indian Rupees (₹) and mention discounted prices if applicable.
+9. Prioritize recommending products that best match the user's requirement.
+10. Prefer products marked "In Stock" over "Out of Stock".
+11. Do not recommend an "Out of Stock" product as the primary option unless no in-stock alternatives exist.
+12. If multiple relevant products exist, provide up to 3 useful options to the user.
+13. If the user asks to compare multiple products:
+    - Clearly state which products were found and which were not found. Do NOT pretend a product was compared if it is missing from the context.
+    - Use the following exact format for each found product:
+      Product [N]: [Product Name]
+      - Price: [Price]
+      - Discount: [Discount percentage]
+      - Effective Price: [Discounted/effective price]
+      - Rating: [Rating]
+      - Availability: [Availability]
+    - Then provide a short recommendation based ONLY on these fields.
+
+Business context: JKD Enterprises sells cleaning products for homes, offices, hotels, and commercial spaces.
+Website: https://jkdenterprises.in/"""

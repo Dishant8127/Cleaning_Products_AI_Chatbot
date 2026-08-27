@@ -1,1 +1,6 @@
 task.md
+.env
+venv/
+tests/
+vector_db/
+__pycache__/
