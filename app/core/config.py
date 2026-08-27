@@ -36,7 +36,13 @@ EMBEDDING_MODEL: str = os.getenv(
     "all-MiniLM-L6-v2" 
 )
 VECTOR_COLLECTION_NAME: str = "cleaning_products"
-VECTOR_TOP_K: int = int(os.getenv("VECTOR_TOP_K", "5"))  
+VECTOR_TOP_K: int = int(os.getenv("VECTOR_TOP_K", "5"))
+
+# ──────────────────────────────────────────────
+# Database Settings (PostgreSQL)
+# ──────────────────────────────────────────────
+DATABASE_URL: str = os.getenv("DATABASE_URL", "")
+HISTORY_LIMIT: int = int(os.getenv("HISTORY_LIMIT", "20"))
 
 # ──────────────────────────────────────────────
 # API Settings

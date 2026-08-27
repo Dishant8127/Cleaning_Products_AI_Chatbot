@@ -118,7 +118,6 @@ def _extract_structured_filters(message: str) -> dict:
         # or just simple in-string match for now
         if len(p.product_name) > 5 and p.product_name.lower() in message_lower:
             exact_queries.append(p.product_name)
-            # Remove the matched product to prevent substring matches from triggering again
             message_lower = message_lower.replace(p.product_name.lower(), "")
 
     if exact_queries:
@@ -127,15 +126,45 @@ def _extract_structured_filters(message: str) -> dict:
     return filters
 
 
+
+
+def _extract_history_context(conversation_history: List[dict]) -> dict:
+    """Extract recent products, categories, or subcategories from conversation history."""
+    context = {}
+    if not conversation_history:
+        return context
+
+    for turn in reversed(conversation_history):
+        content = turn.get("content", "")
+        f = _extract_structured_filters(content)
+        if 'queries' in f and 'queries' not in context:
+            context['queries'] = f['queries']
+        if 'category' in f and 'category' not in context:
+            context['category'] = f['category']
+        if 'subcategory' in f and 'subcategory' not in context:
+            context['subcategory'] = f['subcategory']
+        if 'brand' in f and 'brand' not in context:
+            context['brand'] = f['brand']
+
+        if 'queries' in context or 'category' in context or 'subcategory' in context:
+            break
+
+    return context
+
+
 class RAGService:
     """
     Coordinates structured search + semantic search + LLM generation.
     The search method returns the AI answer and the matched products.
     """
 
-    def answer(self, user_message: str) -> Tuple[str, List[Product], str]:
+    def answer(self, user_message: str, conversation_history: List[dict] = None) -> Tuple[str, List[Product], str]:
         """
         Main RAG pipeline entry point.
+
+        Args:
+            user_message:         The current customer question.
+            conversation_history: Previous turns from PostgreSQL (injected into LLM context).
 
         Returns:
             (answer: str, products: List[Product], search_method: str)
@@ -143,6 +172,17 @@ class RAGService:
         logger.info(f"RAG pipeline | message='{user_message}'")
 
         filters = _extract_structured_filters(user_message)
+
+        # If current message does not specify a product or category, check if it's a follow-up referencing previous context
+        if conversation_history and not any(k in filters for k in ('queries', 'category', 'subcategory', 'brand')):
+            is_referential = bool(re.search(r"\b(it|this|that|these|those|which|cheapest|cheaper|expensive|available|stock|price|rating|first|second)\b", user_message, re.IGNORECASE))
+            if is_referential:
+                hist_ctx = _extract_history_context(conversation_history)
+                logger.info(f"Inherited history context for follow-up: {hist_ctx}")
+                for k, v in hist_ctx.items():
+                    if k not in filters:
+                        filters[k] = v
+
         
         # ── 1. Exact / Comparison Match ───────────────────────────────────
         if 'queries' in filters:
@@ -207,7 +247,11 @@ class RAGService:
                             logger.info("Exact match found, but it was filtered out by other constraints (e.g., price).")
 
                 if merged:
-                    answer = llm_service.generate_response(user_message=user_message, products=merged)
+                    answer = llm_service.generate_response(
+                        user_message=user_message,
+                        products=merged,
+                        conversation_history=conversation_history,
+                    )
                     return answer, merged, search_method
 
         structured_results: List[Product] = []
@@ -295,10 +339,11 @@ class RAGService:
             f"Merged result set: {len(merged)} products | method={search_method}"
         )
 
-        # ── 6. LLM Generation ─────────────────────────────────────────────
+        # ── 6. LLM Generation ─────────────────────────────────────────
         answer = llm_service.generate_response(
             user_message=user_message,
             products=merged,
+            conversation_history=conversation_history,
         )
 
         return answer, merged, search_method

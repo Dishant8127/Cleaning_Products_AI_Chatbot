@@ -122,13 +122,7 @@ curl -X POST http://localhost:8000/api/chat \
 }
 ```
 
----
 
-## Running Tests
-
-```bash
-pytest tests/ -v
-```
 
 ---
 

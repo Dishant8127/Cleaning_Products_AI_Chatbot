@@ -23,9 +23,11 @@ from app.core.config import (
     EXCEL_FILE,
 )
 from app.api import chat, products
+from app.api import history as history_router
 from app.services.data_loader import data_loader
 from app.services.vector_search import vector_search_service
 from app.models.schemas import HealthResponse
+from app.db.database import init_db
 
 # ──────────────────────────────────────────────
 # Logging Setup
@@ -71,6 +73,16 @@ async def lifespan(app: FastAPI):
         logger.info("Semantic search index ready.")
     except Exception as e:
         logger.error(f"Vector index build failed: {e}. Semantic search will be unavailable.")
+
+    # Step 3: Initialise PostgreSQL (create tables if needed)
+    try:
+        logger.info("Initialising PostgreSQL database...")
+        await init_db()
+    except Exception as e:
+        logger.warning(
+            f"Database initialisation skipped or failed: {e}. "
+            "Conversation memory will be disabled."
+        )
 
     logger.info("Server ready. Visit /docs for API documentation.")
     logger.info("=" * 60)
@@ -129,3 +141,4 @@ async def health_check():
 # ──────────────────────────────────────────────
 app.include_router(chat.router)
 app.include_router(products.router)
+app.include_router(history_router.router)

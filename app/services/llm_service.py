@@ -45,14 +45,22 @@ class LLMService:
         self._client = OpenAI(api_key=OPENAI_API_KEY)
         logger.info(f"LLM Service initialised | provider=openai model={LLM_MODEL}")
 
-    def generate_response(self,user_message: str,products: List[Product],max_products: int = 5,) -> str:
+    def generate_response(
+        self,
+        user_message: str,
+        products: List[Product],
+        conversation_history: List[dict] = None,
+        max_products: int = 5,
+    ) -> str:
         """
         Generate an AI response using the provided product context.
 
         Args:
-            user_message:  The original customer question.
-            products:      Retrieved product data to include in context.
-            max_products:  Limit how many products are sent to the LLM (controls token cost).
+            user_message:          The original customer question.
+            products:              Retrieved product data to include in context.
+            conversation_history:  Previous turns as [{"role": ..., "content": ...}].
+                                   Injected between system prompt and current message.
+            max_products:          Limit how many products are sent to the LLM (controls token cost).
 
         Returns:
             AI-generated answer string.
@@ -68,19 +76,40 @@ class LLMService:
                 f"{product_context}\n\n"
                 f"[{len(context_products)} product(s) shown above]"
             )
+        elif conversation_history:
+            context_block = (
+                "PRODUCT INFORMATION: No new search results returned. "
+                "If this is a follow-up question, use the product details from the previous messages in the conversation."
+            )
         else:
             context_block = (
                 "PRODUCT INFORMATION: No matching products were found in the catalog "
                 "for this query."
             )
 
+
         user_prompt = (
             f"{context_block}\n\n"
             f"CUSTOMER QUESTION: {user_message}"
         )
 
+        # Build the messages array:
+        # [system prompt] → [conversation history turns] → [current user prompt]
+        messages = [{"role": "system", "content": SYSTEM_PROMPT}]
+
+        if conversation_history:
+            # Inject previous turns (already formatted as role/content dicts)
+            for turn in conversation_history:
+                messages.append({
+                    "role": turn["role"],
+                    "content": turn["content"],
+                })
+
+        messages.append({"role": "user", "content": user_prompt})
+
         logger.info(
             f"Calling OpenAI | model={LLM_MODEL} products_in_context={len(context_products)} "
+            f"history_turns={len(conversation_history) if conversation_history else 0} "
             f"max_tokens={LLM_MAX_TOKENS}"
         )
 
@@ -89,10 +118,7 @@ class LLMService:
                 model=LLM_MODEL,
                 temperature=LLM_TEMPERATURE,
                 max_tokens=LLM_MAX_TOKENS,
-                messages=[
-                    {"role": "system", "content": SYSTEM_PROMPT},
-                    {"role": "user", "content": user_prompt},
-                ],
+                messages=messages,
             )
 
             answer = response.choices[0].message.content.strip()
@@ -115,3 +141,4 @@ class LLMService:
             )
 
 llm_service = LLMService()
+

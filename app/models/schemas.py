@@ -4,7 +4,9 @@ These are based on the actual columns found in cleaning_product.xlsx.
 """
 
 from typing import Optional, List
+from datetime import datetime
 from pydantic import BaseModel, Field
+
 
 
 # ──────────────────────────────────────────────
@@ -117,3 +119,21 @@ class HealthResponse(BaseModel):
 class ErrorResponse(BaseModel):
     error: str
     detail: Optional[str] = None
+
+
+# ──────────────────────────────────────────────
+# Conversation History Models
+# ──────────────────────────────────────────────
+class MessageRecord(BaseModel):
+    """Single message turn returned by the history endpoint."""
+    role: str
+    content: str
+    created_at: datetime
+
+
+class HistoryResponse(BaseModel):
+    """Full conversation history for a session."""
+    session_id: str
+    messages: List[MessageRecord]
+    total_messages: int
+
