@@ -144,37 +144,68 @@ class RAGService:
 
         filters = _extract_structured_filters(user_message)
         
-        # ── 1. Exact Match ────────────────────────────────────────────────
+        # ── 1. Exact / Comparison Match ───────────────────────────────────
         if 'queries' in filters:
+            is_comparison = len(filters['queries']) > 1
             matched_products = []
+
+            logger.info(f"[INTENT] {'comparison' if is_comparison else 'single-product exact search'}")
+            logger.info(f"[EXTRACTED PRODUCTS] {filters['queries']}")
+
             for q in filters['queries']:
                 matched = next((p for p in data_loader.products if p.product_name == q), None)
+                logger.info(f"[EXACT SEARCH] {q!r} -> {'FOUND' if matched else 'NOT FOUND'}")
                 if matched:
                     matched_products.append(matched)
 
+            logger.info(f"[MATCH COUNT] {len(matched_products)} of {len(filters['queries'])} products found")
+
             if matched_products:
-                search_method = "exact"
+                search_method = "comparison" if is_comparison else "exact"
                 merged = matched_products
-                logger.info(f"Exact product match found: {[p.product_name for p in matched_products]}")
-                
-                # Apply other structured constraints if present (e.g. price filter on the exact product)
-                has_other_filters = any(k != 'queries' and v is not None for k, v in filters.items())
-                if has_other_filters:
-                    strict_req = ProductSearchRequest(
-                        query=None,
-                        min_price=filters.get('min_price'),
-                        max_price=filters.get('max_price'),
-                        category=filters.get('category'),
-                        subcategory=filters.get('subcategory'),
-                        brand=filters.get('brand'),
-                        availability=filters.get('availability'),
-                        min_rating=filters.get('min_rating'),
-                        limit=MAX_PRODUCTS_IN_RESPONSE * 2,
+                logger.info(f"Exact product match(es) found: {[p.product_name for p in matched_products]}")
+
+                # For comparison queries (multiple products), ONLY filter by price/availability/rating.
+                # Do NOT filter by brand/category/subcategory — those terms were extracted from the
+                # product names themselves and would incorrectly eliminate cross-brand comparison results.
+                if is_comparison:
+                    has_price_filters = any(
+                        filters.get(k) is not None for k in ('min_price', 'max_price', 'availability', 'min_rating')
                     )
-                    merged = product_search_service.search(strict_req, products_list=merged)
-                    if not merged:
-                        logger.info("Exact match found, but it was filtered out by other constraints (e.g., price).")
-                
+                    if has_price_filters:
+                        strict_req = ProductSearchRequest(
+                            query=None,
+                            min_price=filters.get('min_price'),
+                            max_price=filters.get('max_price'),
+                            category=None,
+                            subcategory=None,
+                            brand=None,
+                            availability=filters.get('availability'),
+                            min_rating=filters.get('min_rating'),
+                            limit=MAX_PRODUCTS_IN_RESPONSE * 2,
+                        )
+                        merged = product_search_service.search(strict_req, products_list=merged)
+                        if not merged:
+                            logger.info("Comparison products were filtered out by price/availability constraints.")
+                else:
+                    # Single-product exact search: apply all filters as before
+                    has_other_filters = any(k != 'queries' and v is not None for k, v in filters.items())
+                    if has_other_filters:
+                        strict_req = ProductSearchRequest(
+                            query=None,
+                            min_price=filters.get('min_price'),
+                            max_price=filters.get('max_price'),
+                            category=filters.get('category'),
+                            subcategory=filters.get('subcategory'),
+                            brand=filters.get('brand'),
+                            availability=filters.get('availability'),
+                            min_rating=filters.get('min_rating'),
+                            limit=MAX_PRODUCTS_IN_RESPONSE * 2,
+                        )
+                        merged = product_search_service.search(strict_req, products_list=merged)
+                        if not merged:
+                            logger.info("Exact match found, but it was filtered out by other constraints (e.g., price).")
+
                 if merged:
                     answer = llm_service.generate_response(user_message=user_message, products=merged)
                     return answer, merged, search_method
