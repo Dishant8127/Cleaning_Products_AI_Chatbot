@@ -2,7 +2,7 @@
 LLM Service — OpenAI Integration.
 
 Responsibilities:
-- Manage the OpenAI client (key loaded from .env, never hardcoded).
+- Manage the OpenAI client pointing to OpenAI API endpoint.
 - Send a system prompt + product context + user message to the LLM.
 - Return a clean text response.
 - Handle API errors gracefully.
@@ -14,12 +14,14 @@ API Key Safety:
 """
 
 import logging
+import re
 from typing import List
 
 from openai import OpenAI, OpenAIError
 
 from app.core.config import (
     OPENAI_API_KEY,
+    OPENAI_BASE_URL,
     LLM_MODEL,
     LLM_TEMPERATURE,
     LLM_MAX_TOKENS,
@@ -28,6 +30,115 @@ from app.core.config import (
 from app.models.schemas import Product
 
 logger = logging.getLogger(__name__)
+
+
+# Lines that look like internal reasoning, NOT customer-facing content.
+# Matched against individual lines anywhere in the response.
+_THINKING_LINE_RE = re.compile(
+    r"^(?:"
+    r"We need to |We must |Let me |First, |According to |"
+    r"The user wants |The user is |Based on the rules |"
+    r"I need to |I should |Let's |Okay,? |Alright,? |"
+    r"Now we need|We should |So we |Ok so |"
+    r"We have to |We can |We will |We would |"
+    r"First,? find|First,? get|"
+    r"Product \d+: price|"
+    r"We need to compare|We need to find|We need to check|"
+    r"Now we need to|So now|Then we|After that|"
+    r"According to rules|According to the|"
+    r"Rule \d+:|Rule 10:|Rule 11:|"
+    r"The user asked|The user said|"
+    r"Let's format|Let us format|"
+    r"Provide up to|Provide the|"
+    r"We must not|We should not|"
+    r"We can still|We could still|"
+    r"However, we|But we |"
+    r"\(Other products"
+    r")",
+    re.IGNORECASE,
+)
+
+# A line is "product content" if it contains these markers
+_CONTENT_MARKERS = re.compile(
+    r"(?:\*\*.*\*\*|₹\d|Price: ₹|Rating: [0-5]|Availability: In Stock|Availability: Out of Stock)",
+    re.IGNORECASE,
+)
+
+# Template placeholder lines from the system prompt (e.g. "- Price: [Price]")
+_TEMPLATE_LINE_RE = re.compile(
+    r"^-\s+(?:Price|Discount|Effective Price|Rating|Availability):\s*\[.*\]\s*$",
+    re.IGNORECASE,
+)
+
+# Thinking lines that reference template/format instructions
+_TEMPLATE_THINKING_RE = re.compile(
+    r"(?:Should we show|Not specified but|Better to show|We can show|"
+    r"The instructions|instructions:|format as|formatted as|"
+    r"Keep format|keep the format|to keep format)",
+    re.IGNORECASE,
+)
+
+
+def _strip_thinking_leak(text: str) -> str:
+    """
+    Detect and strip LLM internal reasoning that leaked into the response.
+
+    Handles:
+    1. Thinking at the START — skip to first content line.
+    2. Thinking in the MIDDLE — remove thinking lines between content blocks.
+    3. Template placeholder lines from system prompt.
+    4. Thinking about template formatting.
+    """
+    if not text or not text.strip():
+        return text
+
+    lines = text.strip().split("\n")
+    cleaned_lines = []
+    removed_count = 0
+
+    for line in lines:
+        stripped = line.strip()
+
+        # Empty lines: keep (preserve formatting between paragraphs)
+        if not stripped:
+            cleaned_lines.append(line)
+            continue
+
+        # Skip template placeholder lines (e.g. "- Price: [Price]")
+        if _TEMPLATE_LINE_RE.match(stripped):
+            removed_count += 1
+            continue
+
+        # Skip thinking lines about template formatting
+        if _TEMPLATE_THINKING_RE.search(stripped):
+            removed_count += 1
+            continue
+
+        # Check if this line looks like thinking
+        is_thinking = bool(_THINKING_LINE_RE.match(stripped))
+
+        # If line starts with thinking BUT contains real product data (₹ with actual number, not template),
+        # it's a borderline product listing — keep it.
+        has_real_price = bool(re.search(r'₹\d[\d,.]+', stripped))  # ₹ followed by digits
+        if is_thinking and has_real_price:
+            is_thinking = False
+
+        if is_thinking:
+            removed_count += 1
+            logger.debug(f"Removed thinking line: {stripped[:80]}")
+            continue
+
+        cleaned_lines.append(line)
+
+    result = "\n".join(cleaned_lines).strip()
+
+    # Clean up excessive blank lines left after removal
+    result = re.sub(r"\n{3,}", "\n\n", result)
+
+    if removed_count > 0:
+        logger.info(f"Stripped {removed_count} thinking line(s) from LLM response.")
+
+    return result if result else text
 
 
 class LLMService:
@@ -42,7 +153,10 @@ class LLMService:
                 "OPENAI_API_KEY is not set. "
                 "Please add it to your .env file."
             )
-        self._client = OpenAI(api_key=OPENAI_API_KEY)
+        self._client = OpenAI(
+            api_key=OPENAI_API_KEY,
+            base_url=OPENAI_BASE_URL,
+        )
         logger.info(f"LLM Service initialised | provider=openai model={LLM_MODEL}")
 
     def generate_response(
@@ -125,6 +239,9 @@ class LLMService:
             tokens_used = response.usage.total_tokens if response.usage else "unknown"
             logger.info(f"OpenAI response received | tokens_used={tokens_used}")
 
+            # Safety net: strip leaked thinking if present
+            answer = _strip_thinking_leak(answer)
+
             return answer
 
         except OpenAIError as e:
@@ -140,5 +257,20 @@ class LLMService:
                 "Please try again."
             )
 
-llm_service = LLMService()
+class _LazyLLMService:
+    """True lazy singleton — LLMService is only created on first attribute access.
+    This avoids crashing at import time when OPENAI_API_KEY is not set."""
+    _instance = None
 
+    def _get_instance(self):
+        if _LazyLLMService._instance is None:
+            _LazyLLMService._instance = LLMService()
+        return _LazyLLMService._instance
+
+    def __getattr__(self, name):
+        return getattr(self._get_instance(), name)
+
+
+# Lazy singleton: avoids crashing at import time if OPENAI_API_KEY is not set.
+# The first actual method call (during RAG pipeline) will initialize it.
+llm_service = _LazyLLMService()

@@ -24,24 +24,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/products", tags=["Products"])
 
 
-def _to_summary(product) -> ProductSummary:
-    return ProductSummary(
-        product_id=product.product_id,
-        product_name=product.product_name,
-        category=product.category,
-        subcategory=product.subcategory,
-        brand=product.brand,
-        price_inr=product.price_inr,
-        discount_percent=product.discount_percent,
-        discounted_price=product.discounted_price,
-        size_variant=product.size_variant,
-        unit_type=product.unit_type,
-        availability=product.availability,
-        rating=product.rating,
-        sku=product.sku,
-        description=product.description,
-    )
-
 
 @router.get(
     "/search",
@@ -80,7 +62,7 @@ async def search_products(
     results = product_search_service.search(request)
 
     return ProductSearchResponse(
-        results=[_to_summary(p) for p in results],
+        results=[ProductSummary.from_product(p) for p in results],
         total_found=len(results),
         query_info={
             "query": query,
@@ -129,7 +111,7 @@ async def get_product_by_sku(sku: str):
     """Fetch a product by its SKU."""
     for product in data_loader.products:
         if product.sku.lower() == sku.lower():
-            return _to_summary(product)
+            return ProductSummary.from_product(product)
 
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,

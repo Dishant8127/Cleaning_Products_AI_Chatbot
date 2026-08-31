@@ -65,7 +65,7 @@ class ProductSearchService:
         products = products_list if products_list is not None else data_loader.products
         logger.info(
             f"Structured search | query='{request.query}' category='{request.category}' "
-            f"brand='{request.brand}' min=₹{request.min_price} max=₹{request.max_price}"
+            f"brand='{request.brand}' min=Rs.{request.min_price} max=Rs.{request.max_price}"
         )
 
         results = products

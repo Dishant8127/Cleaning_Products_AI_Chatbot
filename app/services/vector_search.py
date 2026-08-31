@@ -2,7 +2,7 @@
 Vector / Semantic Search Service using ChromaDB + local sentence-transformers.
 
 Uses the local 'all-MiniLM-L6-v2' model for embeddings — NO API cost.
-Only the final LLM response generation (in rag_service.py) uses OpenAI.
+Only the final LLM response generation (in rag_service.py) uses NVIDIA NIM.
 
 Workflow:
 1. At startup, build a ChromaDB collection by embedding every product's
@@ -32,18 +32,42 @@ from app.services.data_loader import data_loader
 logger = logging.getLogger(__name__)
 
 
+# Semantic synonyms for better matching
+_SUBCATEGORY_SYNONYMS = {
+    'Floor Cleaner': 'floor cleaning, mopping, floor wash, floor care',
+    'Bathroom Cleaner': 'bathroom cleaning, toilet wash, restroom cleaning',
+    'Glass Cleaner': 'glass cleaning, window cleaning, mirror cleaning, streak free',
+    'Toilet Cleaner': 'toilet cleaning, WC cleaning, urinal cleaning, bowl cleaning',
+    'Surface Cleaner': 'surface cleaning, countertop, table, multi-surface',
+    'Carpet Cleaner': 'carpet cleaning, upholstery, fabric cleaning, rug cleaning',
+    'Kitchen Cleaner': 'kitchen cleaning, cooking area, food preparation area',
+    'Power Degreaser': 'grease removal, degreasing, oil cleaning, kitchen degreasing, heavy duty degreaser, commercial kitchen grease',
+    'Dishwash Liquid': 'dish washing, kitchen cleaning, grease removal, utensil cleaning, dish soap',
+    'Disinfectant Cleaner': 'disinfection, sanitization, germ killing, bacteria removal, virus protection',
+    'Air Freshener': 'air freshening, odor removal, fragrance, room spray, deodorizer',
+    'Hand Wash': 'hand cleaning, hand hygiene, hand soap, hand sanitizer',
+    'Laundry Detergent': 'laundry, washing clothes, fabric cleaning, stain removal',
+    'Floor Polish': 'floor polishing, floor shining, floor maintenance, floor care',
+    'Drain Cleaner': 'drain cleaning, pipe cleaning, unclogging, blockage removal',
+    'Waste Bin': 'waste management, garbage, trash disposal, recycling',
+}
+
+
 def _product_to_document(product: Product) -> str:
     """
     Create the text that will be embedded for each product.
     Rich enough to match vague queries, concise enough to keep embeddings focused.
+    Includes semantic synonyms for better matching.
     """
+    synonyms = _SUBCATEGORY_SYNONYMS.get(product.subcategory, '')
+    synonym_text = f". Keywords: {synonyms}" if synonyms else ''
     return (
         f"{product.product_name}. "
         f"Category: {product.category}. "
         f"Subcategory: {product.subcategory}. "
         f"Brand: {product.brand}. "
         f"Description: {product.description}. "
-        f"Usage: {product.usage_instructions}."
+        f"Usage: {product.usage_instructions}{synonym_text}."
     )
 
 
@@ -159,8 +183,9 @@ class VectorSearchService:
             logger.debug(f"Retrieval | id={pid} relevance={relevance:.3f} distance={distance:.3f}")
             
             # Filter low-confidence results (out-of-catalog domains or unrelated cleaning products)
-            # Threshold 0.50 relevance strictly filters out concepts 
-            if relevance >= 0.50:
+            # Threshold 0.35 allows semantic matches like 'grease' -> 'degreaser'
+            # while still filtering unrelated domains (laptops, phones, etc.)
+            if relevance >= 0.35:
                 if pid in product_map:
                     products.append(product_map[pid])
             else:

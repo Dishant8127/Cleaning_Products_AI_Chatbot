@@ -8,7 +8,7 @@ import os
 from pathlib import Path
 from dotenv import load_dotenv
 
-# Load .env from project root
+# Load .env from project root.
 load_dotenv()
 
 # ──────────────────────────────────────────────
@@ -20,13 +20,14 @@ VECTOR_DB_DIR = BASE_DIR / "vector_db"
 EXCEL_FILE = DATA_DIR / "cleaning_product.xlsx"
 
 # ──────────────────────────────────────────────
-# OpenAI / LLM Settings
+# LLM Settings (OpenAI)
 # ──────────────────────────────────────────────
 OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "openai")   
-LLM_MODEL: str = os.getenv("LLM_MODEL", "gpt-4o-mini")        
+LLM_PROVIDER: str = os.getenv("LLM_PROVIDER", "openai")
+LLM_MODEL: str = os.getenv("LLM_MODEL", "gpt-4o-mini")
+OPENAI_BASE_URL: str = os.getenv("OPENAI_BASE_URL", "https://api.openai.com/v1")
 LLM_TEMPERATURE: float = float(os.getenv("LLM_TEMPERATURE", "0.3"))
-LLM_MAX_TOKENS: int = int(os.getenv("LLM_MAX_TOKENS", "800"))
+LLM_MAX_TOKENS: int = int(os.getenv("LLM_MAX_TOKENS", "1200"))
 
 # ──────────────────────────────────────────────
 # Embedding / Vector Search Settings
@@ -65,6 +66,8 @@ SYSTEM_PROMPT: str = """You are a helpful assistant for JKD Enterprises, a clean
 
 Answer customer questions using ONLY the product information provided to you in the context below.
 
+CRITICAL RULE — NEVER show your thinking process. Output ONLY the final customer-facing answer. Do NOT include phrases like "We need to", "Let me", "First,", "According to rules", or any internal reasoning. Jump straight to the answer.
+
 Rules you MUST follow:
 1. Use the provided product data as the sole source of truth.
 2. Do NOT invent product names, prices, or specifications.
@@ -88,6 +91,8 @@ Rules you MUST follow:
       - Rating: [Rating]
       - Availability: [Availability]
     - Then provide a short recommendation based ONLY on these fields.
+14. Markdown formatting: When using **bold**, always close the opening ** with a closing ** on the same line. Never leave bold markers unclosed.
+15. When answering "Do you have any X?" or "Are there any Y?" questions, say something like "Yes, here are the X available" or "No, we don't currently have any X" — do NOT say "all products shown are..." which is misleading.
 
 Business context: JKD Enterprises sells cleaning products for homes, offices, hotels, and commercial spaces.
 Website: https://jkdenterprises.in/"""

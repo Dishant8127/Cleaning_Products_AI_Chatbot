@@ -11,7 +11,7 @@ from fastapi import APIRouter, HTTPException, status, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.schemas import ChatRequest, ChatResponse, ProductSummary
-from app.services.rag_service import rag_service
+from app.services.rag_service import rag_service, get_session_products
 from app.services.data_loader import data_loader
 from app.db.database import get_db
 from app.db.session_service import (
@@ -24,25 +24,6 @@ from app.core.config import HISTORY_LIMIT
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/chat", tags=["Chat"])
 
-
-def _to_summary(product) -> ProductSummary:
-    """Convert a Product model to the API-safe ProductSummary."""
-    return ProductSummary(
-        product_id=product.product_id,
-        product_name=product.product_name,
-        category=product.category,
-        subcategory=product.subcategory,
-        brand=product.brand,
-        price_inr=product.price_inr,
-        discount_percent=product.discount_percent,
-        discounted_price=product.discounted_price,
-        size_variant=product.size_variant,
-        unit_type=product.unit_type,
-        availability=product.availability,
-        rating=product.rating,
-        sku=product.sku,
-        description=product.description,
-    )
 
 
 @router.post(
@@ -80,11 +61,19 @@ async def chat(request: ChatRequest, db: AsyncSession = Depends(get_db)):
     # ── Step 3: Save User Message ──────────────────────────────────────────
     await save_message(db, request.session_id, "user", request.message)
 
+    # ── Step 3.5: Get previous products for follow-up context ──────────────
+    previous_products = get_session_products(request.session_id)
+    logger.info(
+        f"Previous products for session={request.session_id}: {len(previous_products)} products"
+    )
+
     # ── Step 4: Run RAG Pipeline ───────────────────────────────────────────
     try:
         answer, products, search_method = rag_service.answer(
             user_message=request.message,
             conversation_history=conversation_history,
+            session_id=request.session_id,
+            previous_products=previous_products,
         )
     except Exception as e:
         logger.error(f"RAG pipeline error: {e}")
@@ -98,7 +87,7 @@ async def chat(request: ChatRequest, db: AsyncSession = Depends(get_db)):
 
     return ChatResponse(
         answer=answer,
-        products=[_to_summary(p) for p in products],
+        products=[ProductSummary.from_product(p) for p in products],
         session_id=request.session_id,
         search_method=search_method,
     )

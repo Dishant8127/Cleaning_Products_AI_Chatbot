@@ -94,6 +94,26 @@ class ProductSummary(BaseModel):
     sku: str
     description: str
 
+    @classmethod
+    def from_product(cls, product: "Product") -> "ProductSummary":
+        """Convert a full Product model to a lightweight ProductSummary."""
+        return cls(
+            product_id=product.product_id,
+            product_name=product.product_name,
+            category=product.category,
+            subcategory=product.subcategory,
+            brand=product.brand,
+            price_inr=product.price_inr,
+            discount_percent=product.discount_percent,
+            discounted_price=product.discounted_price,
+            size_variant=product.size_variant,
+            unit_type=product.unit_type,
+            availability=product.availability,
+            rating=product.rating,
+            sku=product.sku,
+            description=product.description,
+        )
+
 
 class ChatResponse(BaseModel):
     answer: str = Field(..., description="AI-generated answer")
