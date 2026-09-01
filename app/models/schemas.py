@@ -117,9 +117,9 @@ class ProductSummary(BaseModel):
 
 class ChatResponse(BaseModel):
     answer: str = Field(..., description="AI-generated answer")
-    products: List[ProductSummary] = Field(default_factory=list, description="Relevant products found")
+    # products: List[ProductSummary] = Field(default_factory=list, description="Relevant products found")
     session_id: str
-    search_method: str = Field(default="none", description="Which search was used: structured, semantic, or hybrid")
+    # search_method: str = Field(default="none", description="Which search was used: structured, semantic, or hybrid")
 
 
 class ProductSearchResponse(BaseModel):

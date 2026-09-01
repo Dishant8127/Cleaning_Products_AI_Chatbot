@@ -87,9 +87,9 @@ async def chat(request: ChatRequest, db: AsyncSession = Depends(get_db)):
 
     return ChatResponse(
         answer=answer,
-        products=[ProductSummary.from_product(p) for p in products],
+        # products=[ProductSummary.from_product(p) for p in products],
         session_id=request.session_id,
-        search_method=search_method,
+        # search_method=search_method,
     )
 
 
