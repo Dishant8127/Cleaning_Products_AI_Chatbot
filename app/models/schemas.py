@@ -1,6 +1,6 @@
 """
 Pydantic schemas for request/response models.
-These are based on the actual columns found in cleaning_product.xlsx.
+These are based on the actual columns found in the CSV product data file.
 """
 
 from typing import Optional, List
@@ -10,47 +10,51 @@ from pydantic import BaseModel, Field
 
 
 # ──────────────────────────────────────────────
-# Internal Product Model (matches Excel columns)
+# Internal Product Model (matches CSV columns)
 # ──────────────────────────────────────────────
 class Product(BaseModel):
     product_id: str
     product_name: str
     category: str
-    subcategory: str
-    brand: str
-    price_inr: float
-    discount_percent: float
-    size_variant: str
-    unit_type: str
+    company: str
+    usage_unit: str
+    hsn_code: str
+    gst_rate: float
+    sales_rate: float
+    corporate_price: float
+    reseller_price: float
+    mrp: float
+    availability: str
     description: str
-    usage_instructions: str
-    availability: str 
-    rating: float
-    sku: str
 
     @property
     def discounted_price(self) -> float:
-        """Effective price after applying discount."""
-        return round(self.price_inr * (1 - self.discount_percent / 100), 2)
+        """Effective price (mapping for backward compatibility where needed)."""
+        return self.sales_rate if self.sales_rate else self.corporate_price
+
+    def _fmt_price(self, value: float, label: str) -> str:
+        """Format a price field: show actual value or 'Not Available' if zero."""
+        if value and value > 0:
+            return f"{label}: ₹{value:.2f}"
+        return f"{label}: Not Available"
 
     def to_context_string(self) -> str:
-        """Flat text representation passed to the LLM as product context."""
-        discount_info = (
-            f" (Discount: {int(self.discount_percent)}% OFF — ₹{self.discounted_price:.2f} effective)"
-            if self.discount_percent > 0
-            else ""
-        )
+        """Flat text representation passed to the LLM as product context.
+        
+        Prices that are 0 or missing are shown as 'Not Available' so the LLM
+        does not display misleading ₹0.00 values to customers.
+        """
         return (
             f"Product: {self.product_name}\n"
-            f"Category: {self.category} > {self.subcategory}\n"
-            f"Brand: {self.brand}\n"
-            f"Price: ₹{self.price_inr:.2f}{discount_info}\n"
-            f"Size: {self.size_variant} ({self.unit_type})\n"
+            f"Category: {self.category}\n"
+            f"Company: {self.company}\n"
+            f"{self._fmt_price(self.sales_rate, 'Sales Rate')}\n"
+            f"{self._fmt_price(self.mrp, 'MRP')}\n"
+            f"{self._fmt_price(self.corporate_price, 'Corporate Price')}\n"
+            f"{self._fmt_price(self.reseller_price, 'Reseller Price')}\n"
+            f"Unit: {self.usage_unit}\n"
             f"Availability: {self.availability}\n"
-            f"Rating: {self.rating}/5\n"
-            f"SKU: {self.sku}\n"
-            f"Description: {self.description}\n"
-            f"Usage: {self.usage_instructions}"
+            f"Description: {self.description}"
         )
 
 
@@ -65,12 +69,10 @@ class ChatRequest(BaseModel):
 class ProductSearchRequest(BaseModel):
     query: Optional[str] = Field(None, description="Free-text search query")
     category: Optional[str] = Field(None, description="Filter by product category")
-    subcategory: Optional[str] = Field(None, description="Filter by product subcategory")
-    brand: Optional[str] = Field(None, description="Filter by brand")
+    brand: Optional[str] = Field(None, description="Filter by brand/company")
     min_price: Optional[float] = Field(None, ge=0, description="Minimum price in INR")
     max_price: Optional[float] = Field(None, ge=0, description="Maximum price in INR")
     availability: Optional[str] = Field(None, description="Filter by availability status")
-    min_rating: Optional[float] = Field(None, ge=0, le=5, description="Minimum product rating")
     limit: int = Field(default=10, ge=1, le=50, description="Maximum number of results")
 
 
@@ -82,16 +84,13 @@ class ProductSummary(BaseModel):
     product_id: str
     product_name: str
     category: str
-    subcategory: str
-    brand: str
-    price_inr: float
-    discount_percent: float
-    discounted_price: float
-    size_variant: str
-    unit_type: str
+    company: str
+    sales_rate: float
+    corporate_price: float
+    reseller_price: float
+    mrp: float
+    usage_unit: str
     availability: str
-    rating: float
-    sku: str
     description: str
 
     @classmethod
@@ -101,25 +100,22 @@ class ProductSummary(BaseModel):
             product_id=product.product_id,
             product_name=product.product_name,
             category=product.category,
-            subcategory=product.subcategory,
-            brand=product.brand,
-            price_inr=product.price_inr,
-            discount_percent=product.discount_percent,
-            discounted_price=product.discounted_price,
-            size_variant=product.size_variant,
-            unit_type=product.unit_type,
+            company=product.company,
+            sales_rate=product.sales_rate,
+            corporate_price=product.corporate_price,
+            reseller_price=product.reseller_price,
+            mrp=product.mrp,
+            usage_unit=product.usage_unit,
             availability=product.availability,
-            rating=product.rating,
-            sku=product.sku,
             description=product.description,
         )
 
 
 class ChatResponse(BaseModel):
     answer: str = Field(..., description="AI-generated answer")
-    # products: List[ProductSummary] = Field(default_factory=list, description="Relevant products found")
+    products: List[ProductSummary] = Field(default_factory=list, description="Relevant products found")
     session_id: str
-    # search_method: str = Field(default="none", description="Which search was used: structured, semantic, or hybrid")
+    search_method: str = Field(default="none", description="Which search was used: structured, semantic, or hybrid")
 
 
 class ProductSearchResponse(BaseModel):
@@ -133,7 +129,7 @@ class HealthResponse(BaseModel):
     version: str
     products_loaded: int
     vector_db_ready: bool
-    excel_file: str
+    csv_file: str
 
 
 class ErrorResponse(BaseModel):

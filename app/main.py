@@ -3,7 +3,7 @@ FastAPI Application Entry Point.
 
 Startup sequence:
 1. Configure logging.
-2. Load product data from Excel.
+2. Load product data from CSV.
 3. Build vector index (ChromaDB + local embeddings).
 4. Register API routers.
 5. Expose health check endpoint.
@@ -20,7 +20,7 @@ from app.core.config import (
     APP_TITLE,
     APP_VERSION,
     APP_DESCRIPTION,
-    EXCEL_FILE,
+    CSV_FILE,
 )
 from app.api import chat, products
 from app.api import history as history_router
@@ -53,9 +53,9 @@ async def lifespan(app: FastAPI):
     logger.info(f"  {APP_TITLE} v{APP_VERSION}")
     logger.info("=" * 60)
 
-    # Step 1: Load Excel product data
+    # Step 1: Load CSV product data
     try:
-        logger.info("Loading product data from Excel...")
+        logger.info("Loading product data from CSV...")
         data_loader.load()
         logger.info(f"Products loaded: {data_loader.total_products}")
         logger.info(f"Categories: {data_loader.categories}")
@@ -132,7 +132,7 @@ async def health_check():
         version=APP_VERSION,
         products_loaded=data_loader.total_products,
         vector_db_ready=vector_search_service.is_ready,
-        excel_file=str(EXCEL_FILE),
+        csv_file=str(CSV_FILE),
     )
 
 

@@ -1,10 +1,9 @@
 """
-Excel Data Loader Service.
+CSV Data Loader Service.
 
 Responsibilities:
-- Read cleaning_product.xlsx without modifying it.
-- Clean and normalise column names.
-- Handle missing/duplicate rows.
+- Read JKD Items Rate List_sample_items.csv without modifying it.
+- Filter out deactivated items.
 - Convert raw rows into Product model instances.
 - Provide a reload() method so data can be refreshed without restarting.
 """
@@ -14,54 +13,78 @@ import pandas as pd
 from pathlib import Path
 from typing import List, Optional, Dict, Any
 
-from app.core.config import EXCEL_FILE
+from app.core.config import CSV_FILE
 from app.models.schemas import Product
 
 logger = logging.getLogger(__name__)
 
 
-def _clean_column_names(df: pd.DataFrame) -> pd.DataFrame:
-    """Normalise column names: lowercase, strip whitespace, replace spaces with underscores."""
-    df.columns = [str(c).strip().lower().replace(" ", "_") for c in df.columns]
-    return df
+def _clean_price(val: Any) -> float:
+    """Helper to convert string prices with commas into floats."""
+    if pd.isna(val) or val == '-':
+        return 0.0
+    try:
+        return float(str(val).replace(',', '').strip())
+    except Exception:
+        return 0.0
 
 
-def _parse_product_row(row: Dict[str, Any]) -> Optional[Product]:
+def _parse_product_row(row: Dict[str, Any], index: int) -> Optional[Product]:
     """Convert a DataFrame row dict into a Product model. Returns None on parse failure."""
     try:
+        # Generate a product ID if Sr No is missing
+        sr_no = row.get("Sr No")
+        product_id = str(int(sr_no)) if pd.notna(sr_no) else f"item_{index}"
+        
+        item_name = str(row.get("Item Name", "")).strip()
+        hsn_code = str(row.get("HSN/SAC", "")).strip()
+        category = str(row.get("Category", "")).strip()
+        company = str(row.get("Company", "")).strip()
+        if company == "nan":
+            company = "Unknown"
+            
+        usage_unit = str(row.get("Usage unit", "")).strip()
+        gst_rate = float(row.get("Intra State Tax Rate", 0.0))
+        
+        sales_rate = _clean_price(row.get("Sales Rate"))
+        corporate_price = _clean_price(row.get("Corporate Price"))
+        reseller_price = _clean_price(row.get("Reseller Price"))
+        mrp = _clean_price(row.get("MRP"))
+
+        # In this dataset, Active items are considered In Stock
+        availability = "In Stock"
+
         return Product(
-            product_id=str(row.get("product_id", "")).strip(),
-            product_name=str(row.get("product_name", "")).strip(),
-            category=str(row.get("category", "")).strip(),
-            subcategory=str(row.get("subcategory", "")).strip(),
-            brand=str(row.get("brand", "")).strip(),
-            price_inr=float(row.get("price_inr", 0.0)),
-            discount_percent=float(row.get("discount_percent", 0.0)),
-            size_variant=str(row.get("size_variant", "")).strip(),
-            unit_type=str(row.get("unit_type", "")).strip(),
-            description=str(row.get("description", "")).strip(),
-            usage_instructions=str(row.get("usage_instructions", "")).strip(),
-            availability=str(row.get("availability", "")).strip(),
-            rating=float(row.get("rating", 0.0)),
-            sku=str(row.get("sku", "")).strip(),
+            product_id=product_id,
+            product_name=item_name,
+            category=category,
+            company=company,
+            usage_unit=usage_unit,
+            hsn_code=hsn_code,
+            gst_rate=gst_rate,
+            sales_rate=sales_rate,
+            corporate_price=corporate_price,
+            reseller_price=reseller_price,
+            mrp=mrp,
+            availability=availability,
+            description=item_name,  # Using item name as description
         )
     except Exception as e:
-        logger.warning(f"Skipping row due to parse error: {e} | Row: {row}")
+        logger.warning(f"Skipping row due to parse error: {e} | Row: {row.get('Item Name')}")
         return None
 
 
 class DataLoader:
     """
-    Singleton-style service that loads and caches product data from Excel.
+    Singleton-style service that loads and caches product data from CSV.
     Call reload() to refresh data from disk without restarting the server.
     """
 
-    def __init__(self, excel_path: Path = EXCEL_FILE):
-        self._excel_path = excel_path
+    def __init__(self, csv_path: Path = CSV_FILE):
+        self._csv_path = csv_path
         self._products: List[Product] = []
         self._categories: List[str] = []
-        self._subcategories: List[str] = []
-        self._brands: List[str] = []
+        self._companies: List[str] = []
         self._loaded: bool = False
 
     # ──────────────────────────────────────────
@@ -69,40 +92,40 @@ class DataLoader:
     # ──────────────────────────────────────────
 
     def load(self) -> None:
-        """Load product data from Excel. Raises if file not found or invalid."""
-        if not self._excel_path.exists():
+        """Load product data from CSV. Raises if file not found or invalid."""
+        if not self._csv_path.exists():
             raise FileNotFoundError(
-                f"Excel file not found at: {self._excel_path}. "
-                "Please ensure cleaning_product.xlsx is in the data/ folder."
+                f"CSV file not found at: {self._csv_path}. "
+                "Please ensure the file is in the data/ folder."
             )
 
-        logger.info(f"Loading product data from: {self._excel_path}")
+        logger.info(f"Loading product data from: {self._csv_path}")
 
         try:
-            xl = pd.ExcelFile(self._excel_path)
+            df = pd.read_csv(self._csv_path)
             all_products: List[Product] = []
+            
+            # Filter to active items only
+            if 'Unnamed: 7' in df.columns:
+                df = df[df['Unnamed: 7'] == 'Active']
+            else:
+                logger.warning("'Unnamed: 7' status column not found. Loading all rows.")
 
-            for sheet_name in xl.sheet_names:
-                df = xl.parse(sheet_name)
-                df = _clean_column_names(df)
+            # Drop fully empty rows
+            df.dropna(how="all", inplace=True)
 
-                # Drop fully empty rows
-                df.dropna(how="all", inplace=True)
+            # Drop exact duplicate rows
+            before = len(df)
+            df.drop_duplicates(inplace=True)
+            after = len(df)
+            if before != after:
+                logger.warning(f"Removed {before - after} duplicate rows.")
 
-                # Drop exact duplicate rows
-                before = len(df)
-                df.drop_duplicates(inplace=True)
-                after = len(df)
-                if before != after:
-                    logger.warning(f"Sheet '{sheet_name}': removed {before - after} duplicate rows.")
-
-                # Parse each row
-                for row_dict in df.to_dict(orient="records"):
-                    product = _parse_product_row(row_dict)
-                    if product:
-                        all_products.append(product)
-
-                logger.info(f"Sheet '{sheet_name}': loaded {len(all_products)} products so far.")
+            # Parse each row
+            for index, row_dict in enumerate(df.to_dict(orient="records")):
+                product = _parse_product_row(row_dict, index)
+                if product:
+                    all_products.append(product)
 
             self._products = all_products
             self._refresh_lookups()
@@ -112,15 +135,15 @@ class DataLoader:
                 f"Data load complete. "
                 f"Total products: {len(self._products)}, "
                 f"Categories: {len(self._categories)}, "
-                f"Brands: {len(self._brands)}"
+                f"Companies: {len(self._companies)}"
             )
 
         except Exception as e:
-            logger.error(f"Failed to load Excel file: {e}")
+            logger.error(f"Failed to load CSV file: {e}")
             raise
 
     def reload(self) -> None:
-        """Re-read the Excel file and refresh the in-memory product list."""
+        """Re-read the CSV file and refresh the in-memory product list."""
         logger.info("Reloading product data...")
         self._loaded = False
         self.load()
@@ -136,14 +159,15 @@ class DataLoader:
         return self._categories
 
     @property
-    def subcategories(self) -> List[str]:
+    def brands(self) -> List[str]:
+        # Alias for backward compatibility
         self._ensure_loaded()
-        return self._subcategories
+        return self._companies
 
     @property
-    def brands(self) -> List[str]:
+    def companies(self) -> List[str]:
         self._ensure_loaded()
-        return self._brands
+        return self._companies
 
     @property
     def total_products(self) -> int:
@@ -158,10 +182,9 @@ class DataLoader:
     # ──────────────────────────────────────────
 
     def _refresh_lookups(self) -> None:
-        """Pre-build sorted unique lists for categories, subcategories, brands."""
-        self._categories = sorted({p.category for p in self._products})
-        self._subcategories = sorted({p.subcategory for p in self._products})
-        self._brands = sorted({p.brand for p in self._products})
+        """Pre-build sorted unique lists for categories and companies."""
+        self._categories = sorted({p.category for p in self._products if p.category})
+        self._companies = sorted({p.company for p in self._products if p.company})
 
     def _ensure_loaded(self) -> None:
         if not self._loaded:

@@ -3,7 +3,7 @@ Chat API Router.
 
 Endpoints:
   POST /api/chat          — Main chatbot endpoint (Zoho SalesIQ ready)
-  GET  /api/chat/reload   — Hot-reload Excel data without restarting
+  GET  /api/chat/reload   — Hot-reload CSV data without restarting
 """
 
 import logging
@@ -87,16 +87,16 @@ async def chat(request: ChatRequest, db: AsyncSession = Depends(get_db)):
 
     return ChatResponse(
         answer=answer,
-        # products=[ProductSummary.from_product(p) for p in products],
+        products=[ProductSummary.from_product(p) for p in products],
         session_id=request.session_id,
-        # search_method=search_method,
+        search_method=search_method,
     )
 
 
 @router.get(
     "/reload",
     summary="Reload product data",
-    description="Reload the Excel product data without restarting the server.",
+    description="Reload the CSV product data without restarting the server.",
 )
 async def reload_data():
     """Hot-reload product data and rebuild the vector index."""

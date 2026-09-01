@@ -5,12 +5,11 @@ Uses exact/partial matching and range filtering on the loaded product data.
 No external API calls — operates entirely on the in-memory product list.
 
 Supported filters:
-- Free-text query  (matches name, description, category, subcategory, brand)
-- Category / Subcategory
-- Brand
-- Price range (min / max, applied to effective discounted price)
+- Free-text query  (matches name, description, category, company)
+- Category
+- Brand (Company)
+- Price range (min / max, applied to sales rate)
 - Availability
-- Minimum rating
 """
 
 import logging
@@ -34,11 +33,9 @@ def _text_matches(product: Product, query: str) -> bool:
     searchable = " ".join([
         product.product_name,
         product.category,
-        product.subcategory,
-        product.brand,
+        product.company,
         product.description,
-        product.usage_instructions,
-        product.sku,
+        product.hsn_code,
     ])
     return q in _normalise(searchable)
 
@@ -78,22 +75,14 @@ class ProductSearchService:
         # ── Category filter ──────────────────────
         if request.category:
             cat = _normalise(request.category)
-            results = [
-                p for p in results
-                if cat in _normalise(p.category) or cat in _normalise(p.subcategory)
-            ]
-
-        # ── Subcategory filter ───────────────────
-        if request.subcategory:
-            sub = _normalise(request.subcategory)
-            results = [p for p in results if sub in _normalise(p.subcategory)]
+            results = [p for p in results if cat in _normalise(p.category)]
 
         # ── Brand filter ─────────────────────────
         if request.brand:
             brand = _normalise(request.brand)
-            results = [p for p in results if brand in _normalise(p.brand)]
+            results = [p for p in results if brand in _normalise(p.company)]
 
-        # ── Price range filter (on discounted price) ──
+        # ── Price range filter (on effective price) ──
         if request.min_price is not None:
             results = [p for p in results if p.discounted_price >= request.min_price]
         if request.max_price is not None:
@@ -104,15 +93,14 @@ class ProductSearchService:
             avail = _normalise(request.availability)
             results = [p for p in results if avail in _normalise(p.availability)]
 
-        # ── Minimum rating filter ─────────────────
-        if request.min_rating is not None:
-            results = [p for p in results if p.rating >= request.min_rating]
-
         def _sort_key(p: Product):
-            availability_score = {"In Stock": 3, "Low Stock": 2, "Out of Stock": 1}.get(p.availability, 0)
-            return (-availability_score, -p.rating, p.discounted_price)
+            availability_score = {"In Stock": 2, "Out of Stock": 1}.get(p.availability, 0)
+            # Put zero-price items last so users see priced products first
+            price = p.discounted_price
+            price_score = price if price > 0 else float('inf')
+            return (-availability_score, price_score)
 
-        # Sort by availability descending, rating descending, then price ascending
+        # Sort by availability descending, then price ascending
         results.sort(key=_sort_key)
 
         # Honour the limit
@@ -128,8 +116,11 @@ class ProductSearchService:
             if name_lower in _normalise(p.product_name)
         ]
         def _sort_key(p: Product):
-            availability_score = {"In Stock": 3, "Low Stock": 2, "Out of Stock": 1}.get(p.availability, 0)
-            return (-availability_score, -p.rating, p.discounted_price)
+            availability_score = {"In Stock": 2, "Out of Stock": 1}.get(p.availability, 0)
+            # Put zero-price items last so users see priced products first
+            price = p.discounted_price
+            price_score = price if price > 0 else float('inf')
+            return (-availability_score, price_score)
             
         candidates.sort(key=_sort_key)
         return candidates[:top_k]
@@ -137,11 +128,8 @@ class ProductSearchService:
     def get_categories(self) -> List[str]:
         return data_loader.categories
 
-    def get_subcategories(self) -> List[str]:
-        return data_loader.subcategories
-
     def get_brands(self) -> List[str]:
-        return data_loader.brands
+        return data_loader.companies
 
 
 # Module-level singleton

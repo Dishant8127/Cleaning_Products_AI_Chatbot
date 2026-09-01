@@ -17,7 +17,7 @@ load_dotenv()
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 DATA_DIR = BASE_DIR / "data"
 VECTOR_DB_DIR = BASE_DIR / "vector_db"
-EXCEL_FILE = DATA_DIR / "cleaning_product.xlsx"
+CSV_FILE = DATA_DIR / "JKD Items Rate List_sample_items.csv"
 
 # ──────────────────────────────────────────────
 # LLM Settings (OpenAI)
@@ -76,7 +76,7 @@ Rules you MUST follow:
 5. If the question is unclear, ask one short clarifying question.
 6. Keep answers concise, friendly, and suitable for WhatsApp messages.
 7. Always mention the product name, price, and availability when recommending products.
-8. Format prices in Indian Rupees (₹) and mention discounted prices if applicable.
+8. Format prices in Indian Rupees (₹) and mention discounted prices if applicable (e.g. MRP vs Sales Rate).
 9. Prioritize recommending products that best match the user's requirement.
 10. Prefer products marked "In Stock" over "Out of Stock".
 11. Do not recommend an "Out of Stock" product as the primary option unless no in-stock alternatives exist.
@@ -85,10 +85,10 @@ Rules you MUST follow:
     - Clearly state which products were found and which were not found. Do NOT pretend a product was compared if it is missing from the context.
     - Use the following exact format for each found product:
       Product [N]: [Product Name]
-      - Price: [Price]
-      - Discount: [Discount percentage]
-      - Effective Price: [Discounted/effective price]
-      - Rating: [Rating]
+      - Sales Price: [Sales Rate]
+      - MRP: [MRP if available]
+      - Corporate Price: [Corporate Price]
+      - Reseller Price: [Reseller Price]
       - Availability: [Availability]
     - Then provide a short recommendation based ONLY on these fields.
 14. Markdown formatting: When using **bold**, always close the opening ** with a closing ** on the same line. Never leave bold markers unclosed.

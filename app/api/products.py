@@ -38,24 +38,20 @@ router = APIRouter(prefix="/api/products", tags=["Products"])
 async def search_products(
     query: Optional[str] = Query(None, description="Free-text search"),
     category: Optional[str] = Query(None, description="Category name"),
-    subcategory: Optional[str] = Query(None, description="Subcategory name"),
-    brand: Optional[str] = Query(None, description="Brand name"),
+    brand: Optional[str] = Query(None, description="Brand/Company name"),
     min_price: Optional[float] = Query(None, ge=0, description="Minimum price (INR)"),
     max_price: Optional[float] = Query(None, ge=0, description="Maximum price (INR)"),
-    availability: Optional[str] = Query(None, description="In Stock / Low Stock / Out of Stock"),
-    min_rating: Optional[float] = Query(None, ge=0, le=5, description="Minimum rating (0-5)"),
+    availability: Optional[str] = Query(None, description="In Stock / Out of Stock"),
     limit: int = Query(10, ge=1, le=50, description="Maximum results to return"),
 ):
     """Search and filter the product catalog."""
     request = ProductSearchRequest(
         query=query,
         category=category,
-        subcategory=subcategory,
         brand=brand,
         min_price=min_price,
         max_price=max_price,
         availability=availability,
-        min_rating=min_rating,
         limit=limit,
     )
 
@@ -67,12 +63,10 @@ async def search_products(
         query_info={
             "query": query,
             "category": category,
-            "subcategory": subcategory,
             "brand": brand,
             "min_price": min_price,
             "max_price": max_price,
             "availability": availability,
-            "min_rating": min_rating,
             "limit": limit,
         },
     )
@@ -81,13 +75,12 @@ async def search_products(
 @router.get(
     "/categories",
     summary="List all categories",
-    description="Returns all unique product categories and subcategories.",
+    description="Returns all unique product categories.",
 )
 async def get_categories():
-    """Return available product categories and subcategories."""
+    """Return available product categories."""
     return {
         "categories": data_loader.categories,
-        "subcategories": data_loader.subcategories,
     }
 
 
@@ -102,18 +95,18 @@ async def get_brands():
 
 
 @router.get(
-    "/{sku}",
+    "/{product_id}",
     response_model=ProductSummary,
-    summary="Get product by SKU",
-    description="Retrieve a single product using its SKU identifier.",
+    summary="Get product by ID",
+    description="Retrieve a single product using its identifier.",
 )
-async def get_product_by_sku(sku: str):
-    """Fetch a product by its SKU."""
+async def get_product_by_id(product_id: str):
+    """Fetch a product by its ID."""
     for product in data_loader.products:
-        if product.sku.lower() == sku.lower():
+        if product.product_id.lower() == product_id.lower():
             return ProductSummary.from_product(product)
 
     raise HTTPException(
         status_code=status.HTTP_404_NOT_FOUND,
-        detail=f"Product with SKU '{sku}' not found.",
+        detail=f"Product with ID '{product_id}' not found.",
     )
