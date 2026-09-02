@@ -20,8 +20,8 @@ from typing import List
 from openai import OpenAI, OpenAIError
 
 from app.core.config import (
-    LLM_API_KEY,
-    LLM_BASE_URL,
+    OPENAI_API_KEY,
+    OPENAI_BASE_URL,
     LLM_MODEL,
     LLM_PROVIDER,
     LLM_TEMPERATURE,
@@ -149,14 +149,14 @@ class LLMService:
     """
 
     def __init__(self):
-        if not LLM_API_KEY:
+        if not OPENAI_API_KEY:
             raise ValueError(
                 "LLM API key is not set. "
-                "Please add LLM_API_KEY (or NVIDIA_API_KEY / OPENAI_API_KEY) to your .env file."
+                "Please add OPENAI_API_KEY to your .env file."
             )
         self._client = OpenAI(
-            api_key=LLM_API_KEY,
-            base_url=LLM_BASE_URL,
+            api_key=OPENAI_API_KEY,
+            base_url=OPENAI_BASE_URL,
         )
         logger.info(f"LLM Service initialised | provider={LLM_PROVIDER} model={LLM_MODEL}")
 

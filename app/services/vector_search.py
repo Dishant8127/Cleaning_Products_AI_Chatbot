@@ -163,7 +163,7 @@ class VectorSearchService:
                 if pid in product_map:
                     products.append(product_map[pid])
             else:
-                logger.debug(f"Filtered out id={pid} due to low relevance score ({relevance:.3f} < 0.50).")
+                logger.debug(f"Filtered out id={pid} due to low relevance score ({relevance:.3f} < 0.35).")
 
         logger.info(f"Semantic search returned {len(products)} results meeting threshold.")
         return products
