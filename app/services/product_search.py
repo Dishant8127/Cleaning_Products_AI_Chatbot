@@ -9,7 +9,6 @@ Supported filters:
 - Category
 - Brand (Company)
 - Price range (min / max, applied to sales rate)
-- Availability
 """
 
 import logging
@@ -58,11 +57,12 @@ class ProductSearchService:
         """
         Apply all provided filters and return matching products.
         Filters are ANDed together.
+        Returns ALL matching products (up to request.limit).
         """
         products = products_list if products_list is not None else data_loader.products
         logger.info(
             f"Structured search | query='{request.query}' category='{request.category}' "
-            f"brand='{request.brand}' min=Rs.{request.min_price} max=Rs.{request.max_price}"
+            f"company='{request.company}' min=Rs.{request.min_price} max=Rs.{request.max_price}"
         )
 
         results = products
@@ -77,10 +77,10 @@ class ProductSearchService:
             cat = _normalise(request.category)
             results = [p for p in results if cat in _normalise(p.category)]
 
-        # ── Brand filter ─────────────────────────
-        if request.brand:
-            brand = _normalise(request.brand)
-            results = [p for p in results if brand in _normalise(p.company)]
+        # ── Company filter ────────────────────────
+        if request.company:
+            company = _normalise(request.company)
+            results = [p for p in results if company in _normalise(p.company)]
 
         # ── Price range filter (on effective price) ──
         if request.min_price is not None:
@@ -88,25 +88,55 @@ class ProductSearchService:
         if request.max_price is not None:
             results = [p for p in results if p.discounted_price <= request.max_price]
 
-        # ── Availability filter ───────────────────
-        if request.availability:
-            avail = _normalise(request.availability)
-            results = [p for p in results if avail in _normalise(p.availability)]
-
         def _sort_key(p: Product):
-            availability_score = {"In Stock": 2, "Out of Stock": 1}.get(p.availability, 0)
-            # Put zero-price items last so users see priced products first
             price = p.discounted_price
             price_score = price if price > 0 else float('inf')
-            return (-availability_score, price_score)
+            return price_score
 
-        # Sort by availability descending, then price ascending
+        # Sort by price ascending
         results.sort(key=_sort_key)
 
         # Honour the limit
         limited = results[:request.limit]
         logger.info(f"Structured search returned {len(limited)} / {len(results)} results.")
         return limited
+
+    def search_all(self, request: ProductSearchRequest, products_list: Optional[List[Product]] = None) -> tuple:
+        """
+        Search and return (all_matching_products, total_count).
+        Used when we need to know the total number of matches.
+        """
+        products = products_list if products_list is not None else data_loader.products
+
+        results = products
+
+        if request.query:
+            keywords = re.split(r"\s+", request.query.strip())
+            results = [p for p in results if _keyword_matches(p, keywords)]
+
+        if request.category:
+            cat = _normalise(request.category)
+            results = [p for p in results if cat in _normalise(p.category)]
+
+        if request.company:
+            company = _normalise(request.company)
+            results = [p for p in results if company in _normalise(p.company)]
+
+        if request.min_price is not None:
+            results = [p for p in results if p.discounted_price >= request.min_price]
+        if request.max_price is not None:
+            results = [p for p in results if p.discounted_price <= request.max_price]
+
+
+
+
+        def _sort_key(p: Product):
+            price = p.discounted_price
+            price_score = price if price > 0 else float('inf')
+            return price_score
+
+        results.sort(key=_sort_key)
+        return results, len(results)
 
     def search_by_name(self, name: str, top_k: int = 5) -> List[Product]:
         """Find products whose name closely matches the given string."""
@@ -116,12 +146,10 @@ class ProductSearchService:
             if name_lower in _normalise(p.product_name)
         ]
         def _sort_key(p: Product):
-            availability_score = {"In Stock": 2, "Out of Stock": 1}.get(p.availability, 0)
-            # Put zero-price items last so users see priced products first
             price = p.discounted_price
             price_score = price if price > 0 else float('inf')
-            return (-availability_score, price_score)
-            
+            return price_score
+
         candidates.sort(key=_sort_key)
         return candidates[:top_k]
 

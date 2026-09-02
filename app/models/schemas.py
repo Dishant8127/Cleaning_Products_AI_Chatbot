@@ -24,7 +24,7 @@ class Product(BaseModel):
     corporate_price: float
     reseller_price: float
     mrp: float
-    availability: str
+    distributor_price: float
     description: str
 
     @property
@@ -40,7 +40,7 @@ class Product(BaseModel):
 
     def to_context_string(self) -> str:
         """Flat text representation passed to the LLM as product context.
-        
+
         Prices that are 0 or missing are shown as 'Not Available' so the LLM
         does not display misleading ₹0.00 values to customers.
         """
@@ -52,8 +52,8 @@ class Product(BaseModel):
             f"{self._fmt_price(self.mrp, 'MRP')}\n"
             f"{self._fmt_price(self.corporate_price, 'Corporate Price')}\n"
             f"{self._fmt_price(self.reseller_price, 'Reseller Price')}\n"
+            f"{self._fmt_price(self.distributor_price, 'Distributor Price')}\n"
             f"Unit: {self.usage_unit}\n"
-            f"Availability: {self.availability}\n"
             f"Description: {self.description}"
         )
 
@@ -69,10 +69,9 @@ class ChatRequest(BaseModel):
 class ProductSearchRequest(BaseModel):
     query: Optional[str] = Field(None, description="Free-text search query")
     category: Optional[str] = Field(None, description="Filter by product category")
-    brand: Optional[str] = Field(None, description="Filter by brand/company")
+    company: Optional[str] = Field(None, description="Filter by company")
     min_price: Optional[float] = Field(None, ge=0, description="Minimum price in INR")
     max_price: Optional[float] = Field(None, ge=0, description="Maximum price in INR")
-    availability: Optional[str] = Field(None, description="Filter by availability status")
     limit: int = Field(default=10, ge=1, le=50, description="Maximum number of results")
 
 
@@ -89,8 +88,8 @@ class ProductSummary(BaseModel):
     corporate_price: float
     reseller_price: float
     mrp: float
+    distributor_price: float
     usage_unit: str
-    availability: str
     description: str
 
     @classmethod
@@ -105,8 +104,8 @@ class ProductSummary(BaseModel):
             corporate_price=product.corporate_price,
             reseller_price=product.reseller_price,
             mrp=product.mrp,
+            distributor_price=product.distributor_price,
             usage_unit=product.usage_unit,
-            availability=product.availability,
             description=product.description,
         )
 
@@ -152,4 +151,3 @@ class HistoryResponse(BaseModel):
     session_id: str
     messages: List[MessageRecord]
     total_messages: int
-

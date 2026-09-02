@@ -35,24 +35,22 @@ def _parse_product_row(row: Dict[str, Any], index: int) -> Optional[Product]:
         # Generate a product ID if Sr No is missing
         sr_no = row.get("Sr No")
         product_id = str(int(sr_no)) if pd.notna(sr_no) else f"item_{index}"
-        
+
         item_name = str(row.get("Item Name", "")).strip()
         hsn_code = str(row.get("HSN/SAC", "")).strip()
         category = str(row.get("Category", "")).strip()
         company = str(row.get("Company", "")).strip()
         if company == "nan":
             company = "Unknown"
-            
+
         usage_unit = str(row.get("Usage unit", "")).strip()
         gst_rate = float(row.get("Intra State Tax Rate", 0.0))
-        
+
         sales_rate = _clean_price(row.get("Sales Rate"))
         corporate_price = _clean_price(row.get("Corporate Price"))
         reseller_price = _clean_price(row.get("Reseller Price"))
         mrp = _clean_price(row.get("MRP"))
-
-        # In this dataset, Active items are considered In Stock
-        availability = "In Stock"
+        distributor_price = _clean_price(row.get("Distribu"))
 
         return Product(
             product_id=product_id,
@@ -66,7 +64,7 @@ def _parse_product_row(row: Dict[str, Any], index: int) -> Optional[Product]:
             corporate_price=corporate_price,
             reseller_price=reseller_price,
             mrp=mrp,
-            availability=availability,
+            distributor_price=distributor_price,
             description=item_name,  # Using item name as description
         )
     except Exception as e:
@@ -104,7 +102,7 @@ class DataLoader:
         try:
             df = pd.read_csv(self._csv_path)
             all_products: List[Product] = []
-            
+
             # Filter to active items only
             if 'Unnamed: 7' in df.columns:
                 df = df[df['Unnamed: 7'] == 'Active']

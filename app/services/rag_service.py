@@ -26,9 +26,9 @@ from app.core.config import MAX_PRODUCTS_IN_RESPONSE, VECTOR_TOP_K
 
 logger = logging.getLogger(__name__)
 
-# ──────────────────────────────────────────────
+# ──────────────────────────────────────────
 # Session Product Context Cache
-# ──────────────────────────────────────────────
+# ──────────────────────────────────────────
 _session_product_cache: Dict[str, List[Product]] = {}
 _SESSION_CACHE_MAX = 100  # Max sessions to remember
 
@@ -45,6 +45,7 @@ def set_session_products(session_id: str, products: List[Product]) -> None:
         del _session_product_cache[oldest_key]
     _session_product_cache[session_id] = products
 
+
 # Price patterns like "under ₹500", "below 1000", "less than 200"
 PRICE_UNDER_PATTERN = re.compile(
     r"(?:under|below|less\s+than|cheaper\s+than|within)\s*[₹rs.]?\s*(\d+[\d,]*)",
@@ -54,7 +55,6 @@ PRICE_ABOVE_PATTERN = re.compile(
     r"(?:above|over|more\s+than|greater\s+than|at\s+least)\s*[₹rs.]?\s*(\d+[\d,]*)",
     re.IGNORECASE,
 )
-# Pattern for "between X and Y" or "between ₹X and ₹Y"
 PRICE_BETWEEN_PATTERN = re.compile(
     r"between\s*[₹rs.]?\s*(\d+[\d,]*)\s+and\s*[₹rs.]?\s*(\d+[\d,]*)",
     re.IGNORECASE,
@@ -97,82 +97,41 @@ def _deduplicate(products: List[Product]) -> List[Product]:
 
 
 def _extract_structured_filters(message: str) -> dict:
+    """
+    Extract structured filters from the user's message.
+
+    Detection pipeline:
+      1. Price range   — regex patterns for "under ₹500", "between 100 and 500"
+      2. Category      — exact category name match (dynamic from data_loader)
+      3. Brand/Company — exact company name match (dynamic from data_loader)
+      4. HSN Code      — exact numeric code match
+      5. Product Name  — exact product name match
+    """
     filters = {}
     message_lower = message.lower()
 
     # 1. Price
     min_price, max_price = _extract_price_filters(message)
-    if min_price is not None: filters['min_price'] = min_price
-    if max_price is not None: filters['max_price'] = max_price
-    
-    # 2. Category
+    if min_price is not None:
+        filters['min_price'] = min_price
+    if max_price is not None:
+        filters['max_price'] = max_price
+
+    # 2. Category — dynamic from data_loader
     categories = sorted(data_loader.categories, key=len, reverse=True)
     for cat in categories:
         if cat.lower() in message_lower:
             filters['category'] = cat
             break
 
-    # 3. Brand / Company
-    brands = sorted(data_loader.companies, key=len, reverse=True)
-    for brand in brands:
-        if brand.lower() in message_lower:
-            filters['brand'] = brand
+    # 3. Brand / Company — dynamic from data_loader
+    companies = sorted(data_loader.companies, key=len, reverse=True)
+    for company in companies:
+        if company.lower() in message_lower:
+            filters['company'] = company
             break
-            
-    # 4. Semantic keyword matching for common use cases
-    if 'category' not in filters and 'brand' not in filters:
-        _KEYWORD_CATEGORY_MAP = {
-            'grease': ['CHEMICALS', 'GENERAL'],
-            'degreas': ['CHEMICALS'],
-            'mop': ['MOP'],
-            'sweep': ['BRUSH&WIPPER', 'DUSTER'],
-            'dust': ['Dustbin', 'DUSTER', 'STEEL DUSTBIN'],
-            'polish': ['CHEMICALS', 'GENERAL'],
-            'disinfect': ['CHEMICALS'],
-            'sanitiz': ['CHEMICALS'],
-            'odor': ['Dispenser', 'GENERAL'],
-            'smell': ['Dispenser', 'GENERAL'],
-            'fragrance': ['Dispenser'],
-            'laundry': ['CHEMICALS', 'GENERAL'],
-            'stain': ['CHEMICALS'],
-            'drain': ['CHEMICALS'],
-            'clog': ['CHEMICALS'],
-            'toilet': ['CHEMICALS', 'BRUSH&WIPPER'],
-            'bathroom': ['CHEMICALS', 'BRUSH&WIPPER'],
-            'bowl': ['CHEMICALS'],
-            'glass': ['CHEMICALS', 'DUSTER', 'GENERAL'],
-            'window': ['CHEMICALS', 'DUSTER'],
-            'mirror': ['CHEMICALS', 'DUSTER'],
-            'tissue': ['TISSUE'],
-            'paper': ['TISSUE'],
-            'garbage': ['Garbage Bag'],
-            'trash': ['Garbage Bag', 'Dustbin'],
-            'bin': ['Dustbin', 'STEEL DUSTBIN'],
-            'wiper': ['BRUSH&WIPPER'],
-            'brush': ['BRUSH&WIPPER'],
-            'machine': ['Machines'],
-            'freshener': ['Bindu', 'Dispenser'],
-            'bag': ['Garbage Bag'],
-            'steel': ['STEEL DUSTBIN'],
-        }
-        for keyword, cats in _KEYWORD_CATEGORY_MAP.items():
-            if keyword in message_lower:
-                for cat in cats:
-                    count = sum(1 for p in data_loader.products if p.category == cat)
-                    if count > 0:
-                        filters['category'] = cat
-                        logger.info(f"Keyword '{keyword}' mapped to category '{cat}' ({count} products)")
-                        break
-                if 'category' in filters:
-                    break
 
-    # 5. Availability
-    if "in stock" in message_lower:
-        filters['availability'] = "In Stock"
-    elif "out of stock" in message_lower:
-        filters['availability'] = "Out of Stock"
-
-    # 6. Exact SKU lookup (no SKUs in new data, but keep logic generic if HSN_CODE matches)
+    # 4. HSN Code
     hsn_match = re.search(r'\b(\d{6,8})\b', message)
     if hsn_match:
         hsn_raw = hsn_match.group(1)
@@ -181,7 +140,7 @@ def _extract_structured_filters(message: str) -> dict:
             filters['queries'] = [matched_hsn.product_name]
             return filters
 
-    # 7. Product Name
+    # 5. Product Name
     products = sorted(data_loader.products, key=lambda p: len(p.product_name), reverse=True)
     exact_queries = []
     for p in products:
@@ -210,8 +169,8 @@ def _extract_history_context(conversation_history: List[dict]) -> dict:
             context['queries'] = f['queries']
         if 'category' in f and 'category' not in context:
             context['category'] = f['category']
-        if 'brand' in f and 'brand' not in context:
-            context['brand'] = f['brand']
+        if 'company' in f and 'company' not in context:
+            context['company'] = f['company']
 
         if 'queries' in context or 'category' in context:
             break
@@ -223,17 +182,26 @@ class RAGService:
     """
     Coordinates structured search + semantic search + LLM generation.
     The search method returns the AI answer and the matched products.
+
+    Search Strategy:
+      Stage 1: Exact / Comparison match — product name lookup
+      Stage 2: Follow-up context — filter from previous session results
+      Stage 3: Structured search — filter by category, company, price
+      Stage 4: Fuzzy matching — typo-tolerant product name search
+      Stage 5: Semantic search — vector embeddings for natural language queries
+      Stage 6: No results → return empty, let LLM say "not found"
     """
 
     def answer(self, user_message: str, conversation_history: List[dict] = None,
                session_id: str = "anonymous", previous_products: List[Product] = None) -> Tuple[str, List[Product], str]:
-        
+
         logger.info(f"RAG pipeline | message='{user_message}'")
 
         filters = _extract_structured_filters(user_message)
 
+        # ── Follow-up Detection ────────────────────────────────────────────
         use_previous_products = False
-        if previous_products and not any(k in filters for k in ('queries', 'category', 'brand')):
+        if previous_products and not any(k in filters for k in ('queries', 'category', 'company')):
             is_product_referral = bool(re.search(
                 r"\b(it|this|that|these|those|which|cheapest|cheaper|expensive|available|stock|"
                 r"price|first|second|third|ones?|give|tell|what|how|find|search|look|"
@@ -245,7 +213,7 @@ class RAGService:
                 use_previous_products = True
                 logger.info(f"Follow-up detected. Using {len(previous_products)} previously shown products.")
 
-        if not use_previous_products and conversation_history and not any(k in filters for k in ('queries', 'category', 'brand')):
+        if not use_previous_products and conversation_history and not any(k in filters for k in ('queries', 'category', 'company')):
             is_referential = bool(re.search(r"\b(it|this|that|these|those|which|cheapest|cheaper|expensive|available|stock|price|first|second|ones?|those|give|tell|what|how|find|search|look|see|get|want|need|buy|order|more|else|other|some|best|good|top|popular|recommend|suggest|compare|between|vs)\b", user_message, re.IGNORECASE))
             if is_referential:
                 hist_ctx = _extract_history_context(conversation_history)
@@ -254,8 +222,7 @@ class RAGService:
                     if k not in filters:
                         filters[k] = v
 
-        
-        # ── 1. Exact / Comparison Match ───────────────────────────────────
+        # ── Stage 1: Exact / Comparison Match ──────────────────────────────
         if 'queries' in filters:
             is_comparison = len(filters['queries']) > 1
             matched_products = []
@@ -272,7 +239,7 @@ class RAGService:
 
                 if is_comparison:
                     has_price_filters = any(
-                        filters.get(k) is not None for k in ('min_price', 'max_price', 'availability')
+                        filters.get(k) is not None for k in ('min_price', 'max_price')
                     )
                     if has_price_filters:
                         strict_req = ProductSearchRequest(
@@ -280,8 +247,8 @@ class RAGService:
                             min_price=filters.get('min_price'),
                             max_price=filters.get('max_price'),
                             category=None,
-                            brand=None,
-                            availability=filters.get('availability'),
+                            company=None,
+
                             limit=MAX_PRODUCTS_IN_RESPONSE * 2,
                         )
                         merged = product_search_service.search(strict_req, products_list=merged)
@@ -293,8 +260,8 @@ class RAGService:
                             min_price=filters.get('min_price'),
                             max_price=filters.get('max_price'),
                             category=filters.get('category'),
-                            brand=filters.get('brand'),
-                            availability=filters.get('availability'),
+                            company=filters.get('company'),
+
                             limit=MAX_PRODUCTS_IN_RESPONSE * 2,
                         )
                         merged = product_search_service.search(strict_req, products_list=merged)
@@ -312,29 +279,23 @@ class RAGService:
         semantic_results: List[Product] = []
         search_method = "none"
 
-        # ── 2. Follow-Up: Filter from previous products ──────────────────
+        # ── Stage 2: Follow-Up — Filter from previous products ────────────
         if use_previous_products:
             filtered = list(previous_products)
 
             is_asking_about_product = bool(re.search(
-                r'\b(it|this|that|its|their)\b', user_message, re.IGNORECASE
+                r'\b(it|this|that|its|their|them|which one|that one)\b', user_message, re.IGNORECASE
             ))
 
             if filters.get('min_price') is not None:
                 filtered = [p for p in filtered if p.discounted_price >= filters['min_price']]
             if filters.get('max_price') is not None:
                 filtered = [p for p in filtered if p.discounted_price <= filters['max_price']]
-            if filters.get('availability') and not is_asking_about_product:
-                avail = filters['availability'].lower()
-                filtered = [p for p in filtered if avail in p.availability.lower()]
 
             if 'cheapest' in user_message.lower() or 'cheaper' in user_message.lower():
                 filtered.sort(key=lambda p: p.discounted_price)
             elif 'expensive' in user_message.lower() or 'highest' in user_message.lower():
                 filtered.sort(key=lambda p: p.discounted_price, reverse=True)
-            elif 'available' in user_message.lower() or 'stock' in user_message.lower():
-                avail_order = {"In Stock": 2, "Out of Stock": 1}
-                filtered.sort(key=lambda p: (-avail_order.get(p.availability, 0), p.discounted_price))
 
             if filtered:
                 merged = filtered[:MAX_PRODUCTS_IN_RESPONSE]
@@ -350,26 +311,28 @@ class RAGService:
             else:
                 logger.info("Follow-up filter returned 0 results. Falling through to full search.")
 
-        # ── 3. Structured Search ──────────────────────────────────────────
+        # ── Stage 3: Structured Search ─────────────────────────────────────
         has_filters = any(v is not None for v in filters.values())
-        
-        search_req = ProductSearchRequest(
-            query=None,
-            min_price=filters.get('min_price'),
-            max_price=filters.get('max_price'),
-            category=filters.get('category'),
-            brand=filters.get('brand'),
-            availability=filters.get('availability'),
-            limit=MAX_PRODUCTS_IN_RESPONSE * 2,
-        )
-        
+
+        total_structured_count = 0
+
         if has_filters and not (len(filters) == 1 and 'queries' in filters):
-            structured_results = product_search_service.search(search_req)
+            # Use search_all to get the total count before limiting
+            search_req = ProductSearchRequest(
+                query=None,
+                min_price=filters.get('min_price'),
+                max_price=filters.get('max_price'),
+                category=filters.get('category'),
+                company=filters.get('company'),
+                limit=MAX_PRODUCTS_IN_RESPONSE * 2,
+            )
+            all_structured, total_structured_count = product_search_service.search_all(search_req)
+            structured_results = all_structured[:MAX_PRODUCTS_IN_RESPONSE]
             if structured_results:
                 search_method = "structured"
-                logger.info(f"Structured search found {len(structured_results)} products using filters {filters}.")
+                logger.info(f"Structured search found {total_structured_count} total, returning {len(structured_results)} products using filters {filters}.")
 
-        # ── 3. Fuzzy Matching Fallback ────────────────────────────────────
+        # ── Stage 4: Fuzzy Matching ────────────────────────────────────────
         fuzzy_results: List[Product] = []
         if not structured_results:
             if len(user_message.split()) <= 4:
@@ -379,22 +342,22 @@ class RAGService:
                     score = difflib.SequenceMatcher(None, msg_lower, p.product_name.lower()).ratio()
                     if score > 0.8:
                         fuzzy_results.append((score, p))
-                
+
                 if fuzzy_results:
                     fuzzy_results.sort(key=lambda x: x[0], reverse=True)
                     fuzzy_results = [f[1] for f in fuzzy_results]
                     search_method = "fuzzy"
                     logger.info(f"Fuzzy match found {len(fuzzy_results)} highly similar products.")
 
-        # ── 4. Semantic Search Fallback ───────────────────────────────────
+        # ── Stage 5: Semantic Search (Vector Embeddings) ──────────────────
         if vector_search_service.is_ready and not fuzzy_results:
             semantic_results_raw = vector_search_service.search(
                 user_message, top_k=VECTOR_TOP_K * 2
             )
-            
+
             if search_method == "none":
                 search_method = "semantic"
-                
+
             if semantic_results_raw:
                 if has_filters:
                     strict_req = ProductSearchRequest(
@@ -402,8 +365,7 @@ class RAGService:
                         min_price=filters.get('min_price'),
                         max_price=filters.get('max_price'),
                         category=filters.get('category'),
-                        brand=filters.get('brand'),
-                        availability=filters.get('availability'),
+                        company=filters.get('company'),
                         limit=MAX_PRODUCTS_IN_RESPONSE * 2,
                     )
                     semantic_results = product_search_service.search(strict_req, products_list=semantic_results_raw)
@@ -415,50 +377,31 @@ class RAGService:
                         search_method = "hybrid"
                     logger.info(f"Semantic search (filtered) found {len(semantic_results)} products.")
 
-        # ── 5. Fallback: no filters + no results → decide what to show ──
+        # ── Stage 6: No Results → Out of Catalog ──────────────────────────
+        # Do NOT show random/popular products. Return empty and let LLM say "not found".
         if not structured_results and not fuzzy_results and not semantic_results:
-            user_had_explicit_filters = has_filters and not (len(filters) == 1 and 'query' in filters)
-            
-            is_ambiguous_followup = bool(re.search(
-                r'^\s*(which|what|how|tell|give|show|compare|cheapest|cheaper|expensive|'
-                r'best|worst|top|highest|lowest|recommend|suggest)\b',
-                user_message, re.IGNORECASE
-            )) and not previous_products
-            
-            if is_ambiguous_followup:
-                logger.info(f"Ambiguous follow-up with no context. LLM will ask for clarification.")
-                search_method = "clarification"
-            elif user_had_explicit_filters:
-                logger.info(f"Filters returned 0 results. Not showing popular products as fallback.")
-            else:
-                all_products = data_loader.products
-                popular = sorted(
-                    [p for p in all_products if p.availability == "In Stock"],
-                    key=lambda p: p.discounted_price
-                )[:MAX_PRODUCTS_IN_RESPONSE]
-                if popular:
-                    semantic_results = popular
-                    search_method = "popular"
-                    logger.info(f"Fallback: showing {len(popular)} popular in-stock products.")
+            logger.info(f"No products found for query: '{user_message}'. Returning empty result set.")
+            search_method = "none"
 
-        # ── 6. Merge and Deduplicate ──────────────────────────────────────
+        # ── Merge and Deduplicate ──────────────────────────────────────────
         merged = _deduplicate(structured_results + fuzzy_results + semantic_results)
+        total_before_limit = len(merged)
         merged = merged[:MAX_PRODUCTS_IN_RESPONSE]
 
-        logger.info(
-            f"Merged result set: {len(merged)} products | method={search_method}"
-        )
+        logger.info(f"Merged result set: {len(merged)}/{total_before_limit} products | method={search_method}")
 
-        # ── 7. LLM Generation ─────────────────────────────────────────
+        # ── LLM Generation ────────────────────────────────────────────────
         answer = llm_service.generate_response(
             user_message=user_message,
             products=merged,
             conversation_history=conversation_history,
+            total_count=total_before_limit,
         )
 
         set_session_products(session_id, merged)
 
         return answer, merged, search_method
+
 
 # Module-level singleton
 rag_service = RAGService()

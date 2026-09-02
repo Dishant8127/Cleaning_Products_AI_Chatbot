@@ -106,7 +106,9 @@ async def reload_data():
         vector_search_service.build()
         return {
             "status": "success",
-            "message": f"Reloaded {data_loader.total_products} products successfully.",
+            "message": f"Reloaded {data_loader.total_products} products. Search index rebuilt.",
+            "categories": data_loader.categories,
+            "companies": data_loader.companies,
         }
     except Exception as e:
         logger.error(f"Data reload failed: {e}")

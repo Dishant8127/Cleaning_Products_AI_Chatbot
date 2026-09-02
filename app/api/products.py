@@ -4,8 +4,8 @@ Products API Router.
 Endpoints:
   GET  /api/products/search    — Filter products with query params
   GET  /api/products/categories — List all categories
-  GET  /api/products/brands    — List all brands
-  GET  /api/products/{sku}     — Get a single product by SKU
+  GET  /api/products/companies — List all companies
+  GET  /api/products/{product_id}     — Get a single product by ID
 """
 
 import logging
@@ -38,20 +38,18 @@ router = APIRouter(prefix="/api/products", tags=["Products"])
 async def search_products(
     query: Optional[str] = Query(None, description="Free-text search"),
     category: Optional[str] = Query(None, description="Category name"),
-    brand: Optional[str] = Query(None, description="Brand/Company name"),
+    company: Optional[str] = Query(None, description="Company name"),
     min_price: Optional[float] = Query(None, ge=0, description="Minimum price (INR)"),
     max_price: Optional[float] = Query(None, ge=0, description="Maximum price (INR)"),
-    availability: Optional[str] = Query(None, description="In Stock / Out of Stock"),
     limit: int = Query(10, ge=1, le=50, description="Maximum results to return"),
 ):
     """Search and filter the product catalog."""
     request = ProductSearchRequest(
         query=query,
         category=category,
-        brand=brand,
+        company=company,
         min_price=min_price,
         max_price=max_price,
-        availability=availability,
         limit=limit,
     )
 
@@ -63,10 +61,9 @@ async def search_products(
         query_info={
             "query": query,
             "category": category,
-            "brand": brand,
+            "company": company,
             "min_price": min_price,
             "max_price": max_price,
-            "availability": availability,
             "limit": limit,
         },
     )
@@ -85,13 +82,13 @@ async def get_categories():
 
 
 @router.get(
-    "/brands",
-    summary="List all brands",
-    description="Returns all unique brand names in the product catalog.",
+    "/companies",
+    summary="List all companies",
+    description="Returns all unique company names in the product catalog.",
 )
-async def get_brands():
-    """Return available brands."""
-    return {"brands": data_loader.brands}
+async def get_companies():
+    """Return available companies."""
+    return {"companies": data_loader.companies}
 
 
 @router.get(

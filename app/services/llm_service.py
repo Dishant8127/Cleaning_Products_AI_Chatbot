@@ -20,9 +20,10 @@ from typing import List
 from openai import OpenAI, OpenAIError
 
 from app.core.config import (
-    OPENAI_API_KEY,
-    OPENAI_BASE_URL,
+    LLM_API_KEY,
+    LLM_BASE_URL,
     LLM_MODEL,
+    LLM_PROVIDER,
     LLM_TEMPERATURE,
     LLM_MAX_TOKENS,
     SYSTEM_PROMPT,
@@ -60,13 +61,13 @@ _THINKING_LINE_RE = re.compile(
 
 # A line is "product content" if it contains these markers
 _CONTENT_MARKERS = re.compile(
-    r"(?:\*\*.*\*\*|₹\d|Price: ₹|Rating: [0-5]|Availability: In Stock|Availability: Out of Stock)",
+    r"(?:\*\*.*\*\*|₹\d|Price: ₹|MRP:|Sales Rate:|Corporate Price:|Reseller Price:|Distributor Price:)",
     re.IGNORECASE,
 )
 
 # Template placeholder lines from the system prompt (e.g. "- Price: [Price]")
 _TEMPLATE_LINE_RE = re.compile(
-    r"^-\s+(?:Price|Discount|Effective Price|Rating|Availability):\s*\[.*\]\s*$",
+    r"^-\s+(?:Price|Discount|MRP|Sales Rate|Corporate Price|Reseller Price|Distributor Price):\s*\[.*\]\s*$",
     re.IGNORECASE,
 )
 
@@ -148,16 +149,16 @@ class LLMService:
     """
 
     def __init__(self):
-        if not OPENAI_API_KEY:
+        if not LLM_API_KEY:
             raise ValueError(
-                "OPENAI_API_KEY is not set. "
-                "Please add it to your .env file."
+                "LLM API key is not set. "
+                "Please add LLM_API_KEY (or NVIDIA_API_KEY / OPENAI_API_KEY) to your .env file."
             )
         self._client = OpenAI(
-            api_key=OPENAI_API_KEY,
-            base_url=OPENAI_BASE_URL,
+            api_key=LLM_API_KEY,
+            base_url=LLM_BASE_URL,
         )
-        logger.info(f"LLM Service initialised | provider=openai model={LLM_MODEL}")
+        logger.info(f"LLM Service initialised | provider={LLM_PROVIDER} model={LLM_MODEL}")
 
     def generate_response(
         self,
@@ -165,6 +166,7 @@ class LLMService:
         products: List[Product],
         conversation_history: List[dict] = None,
         max_products: int = 5,
+        total_count: int = 0,
     ) -> str:
         """
         Generate an AI response using the provided product context.
@@ -175,6 +177,8 @@ class LLMService:
             conversation_history:  Previous turns as [{"role": ..., "content": ...}].
                                    Injected between system prompt and current message.
             max_products:          Limit how many products are sent to the LLM (controls token cost).
+            total_count:           Total number of matching products before limit applied.
+                                   Used to tell the user when results are truncated.
 
         Returns:
             AI-generated answer string.
@@ -185,10 +189,14 @@ class LLMService:
             product_context = "\n\n---\n\n".join(
                 [p.to_context_string() for p in context_products]
             )
+            # If results were truncated, tell the LLM the total count
+            truncation_note = ""
+            if total_count > len(context_products):
+                truncation_note = f"\n\nNOTE: {total_count} total products match this query. Showing the top {len(context_products)} results."
             context_block = (
                 f"PRODUCT INFORMATION FROM CATALOG:\n\n"
                 f"{product_context}\n\n"
-                f"[{len(context_products)} product(s) shown above]"
+                f"[{len(context_products)} product(s) shown above]{truncation_note}"
             )
         elif conversation_history:
             context_block = (
@@ -271,6 +279,6 @@ class _LazyLLMService:
         return getattr(self._get_instance(), name)
 
 
-# Lazy singleton: avoids crashing at import time if OPENAI_API_KEY is not set.
+# Lazy singleton: avoids crashing at import time if LLM API key is not set.
 # The first actual method call (during RAG pipeline) will initialize it.
 llm_service = _LazyLLMService()

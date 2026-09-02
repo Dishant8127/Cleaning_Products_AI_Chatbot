@@ -6,7 +6,7 @@ Only the final LLM response generation (in rag_service.py) uses NVIDIA NIM.
 
 Workflow:
 1. At startup, build a ChromaDB collection by embedding every product's
-   searchable text (name + category + subcategory + description + usage).
+   searchable text (name + category + company + description + usage).
 2. On query, embed the user's question with the same model and retrieve
    the top-K most similar products.
 """
