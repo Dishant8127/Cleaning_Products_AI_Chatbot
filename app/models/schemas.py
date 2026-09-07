@@ -20,6 +20,10 @@ class Product(BaseModel):
     usage_unit: str
     hsn_code: str
     gst_rate: float
+    status: str = "unknown"  # "active", "deactivate", or "unknown"
+    raw_status: Optional[str] = ""
+    status_column: Optional[str] = ""
+    row_index: Optional[int] = None
     sales_rate: float
     corporate_price: float
     reseller_price: float
@@ -38,24 +42,61 @@ class Product(BaseModel):
             return f"{label}: ₹{value:.2f}"
         return f"{label}: Not Available"
 
-    def to_context_string(self) -> str:
+    def to_context_string(self, customer_type: Optional[str] = None, show_mrp: bool = False) -> str:
         """Flat text representation passed to the LLM as product context.
+
+        Args:
+            customer_type: One of "enterprise", "reseller", "distributor", or None.
+                           When provided, only the matching price column is shown so
+                           the LLM cannot accidentally reveal other price tiers.
+                           When None (unknown type), all three price fields are shown
+                           along with a note that clarification is needed.
+            show_mrp:     Only include MRP when explicitly requested by the customer.
+                           Default is False to avoid showing MRP unprompted.
 
         Prices that are 0 or missing are shown as 'Not Available' so the LLM
         does not display misleading ₹0.00 values to customers.
         """
-        return (
-            f"Product: {self.product_name}\n"
-            f"Category: {self.category}\n"
-            f"Company: {self.company}\n"
-            f"{self._fmt_price(self.sales_rate, 'Sales Rate')}\n"
-            f"{self._fmt_price(self.mrp, 'MRP')}\n"
-            f"{self._fmt_price(self.corporate_price, 'Corporate Price')}\n"
-            f"{self._fmt_price(self.reseller_price, 'Reseller Price')}\n"
-            f"{self._fmt_price(self.distributor_price, 'Distributor Price')}\n"
-            f"Unit: {self.usage_unit}\n"
-            f"Description: {self.description}"
-        )
+        if customer_type == "enterprise":
+            price_line = self._fmt_price(self.corporate_price, "Your Price (Corporate)")
+        elif customer_type == "reseller":
+            price_line = self._fmt_price(self.reseller_price, "Your Price (Reseller)")
+        elif customer_type == "distributor":
+            price_line = self._fmt_price(self.distributor_price, "Your Price (Distributor)")
+        else:
+            # Unknown type: show all three so LLM can prompt for clarification
+            price_line = (
+                f"{self._fmt_price(self.corporate_price, 'Corporate Price')}\n"
+                f"{self._fmt_price(self.reseller_price, 'Reseller Price')}\n"
+                f"{self._fmt_price(self.distributor_price, 'Distributor Price')}"
+            )
+
+        if self.status == "active":
+            availability_line = "Availability: Currently Available"
+        elif self.status == "unknown":
+            availability_line = "Availability: Needs confirmation by our team"
+        else:
+            availability_line = "Availability: Team will inform customer shortly"
+
+        lines = [
+            f"Product: {self.product_name}",
+            f"Category: {self.category}",
+            f"Company: {self.company}",
+            f"{self._fmt_price(self.sales_rate, 'Sales Rate')}",
+            f"{price_line}",
+        ]
+
+        # Only include MRP when explicitly requested
+        if show_mrp and self.mrp > 0:
+            lines.append(f"MRP: ₹{self.mrp:.2f}")
+
+        lines.extend([
+            f"{availability_line}",
+            f"Unit: {self.usage_unit}",
+            f"Description: {self.description}",
+        ])
+
+        return "\n".join(lines)
 
 
 # ──────────────────────────────────────────────
@@ -84,6 +125,7 @@ class ProductSummary(BaseModel):
     product_name: str
     category: str
     company: str
+    status: str
     sales_rate: float
     corporate_price: float
     reseller_price: float
@@ -100,6 +142,7 @@ class ProductSummary(BaseModel):
             product_name=product.product_name,
             category=product.category,
             company=product.company,
+            status=product.status,
             sales_rate=product.sales_rate,
             corporate_price=product.corporate_price,
             reseller_price=product.reseller_price,

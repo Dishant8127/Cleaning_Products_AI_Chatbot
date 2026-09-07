@@ -15,7 +15,7 @@ API Key Safety:
 
 import logging
 import re
-from typing import List
+from typing import List, Optional
 
 from openai import OpenAI, OpenAIError
 
@@ -167,6 +167,8 @@ class LLMService:
         conversation_history: List[dict] = None,
         max_products: int = 5,
         total_count: int = 0,
+        customer_type: Optional[str] = None,
+        show_mrp: bool = False,
     ) -> str:
         """
         Generate an AI response using the provided product context.
@@ -179,6 +181,8 @@ class LLMService:
             max_products:          Limit how many products are sent to the LLM (controls token cost).
             total_count:           Total number of matching products before limit applied.
                                    Used to tell the user when results are truncated.
+            customer_type:         "enterprise", "reseller", "distributor", or None.
+                                   Controls which price tier is shown in the product context.
 
         Returns:
             AI-generated answer string.
@@ -187,7 +191,7 @@ class LLMService:
 
         if context_products:
             product_context = "\n\n---\n\n".join(
-                [p.to_context_string() for p in context_products]
+                [p.to_context_string(customer_type=customer_type, show_mrp=show_mrp) for p in context_products]
             )
             # If results were truncated, tell the LLM the total count
             truncation_note = ""
